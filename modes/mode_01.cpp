@@ -687,22 +687,7 @@ static void mode_01_send_collected(uint8_t* msg, uint8_t len, uint16_t can_id, e
         return;  // This ECU supports none of the requested PIDs: no response
     }
 
-    if (len <= 7) {
-        CAN_message_t frame;
-        frame.id = can_id;
-        frame.len = 8;
-        frame.buf[0] = len;  // Single frame, length in the low nibble
-        for (uint8_t i = 0; i < 7; i++) {
-            frame.buf[i+1] = (i < len) ? msg[i] : 0x00;  // Data, then padding
-        }
-        can1.write(frame);
-    } else if (isotp_tx.state == ISOTP_IDLE && pending_transfer_count == 0) {
-        ecu_sim->isotp_init_transfer(msg, len, can_id, MODE1, msg[1]);
-        ecu_sim->isotp_send_first_frame();
-    } else {
-        // Another multi-frame answer is on its way: send this one after it
-        ecu_sim->isotp_queue_transfer(msg, len, can_id, MODE1, msg[1]);
-    }
+    ecu_sim->send_response(msg, len, can_id);
 }
 
 /*

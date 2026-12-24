@@ -73,7 +73,7 @@ TEST(multi_frame_reply_waits_for_flow_control) {
 }
 
 TEST(unknown_service_gets_no_reply) {
-    Exchange x = request(0x7DF, {0x06, 0x00});
+    Exchange x = request(0x7DF, {0x08, 0x00});  // service 08 is not implemented
     CHECK_EQ(x.frames.size(), 0);
 }
 

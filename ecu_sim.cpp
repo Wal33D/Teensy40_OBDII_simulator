@@ -37,6 +37,7 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   can1.mailboxStatus();
 
   ecu.dtc = 0;  // No emissions DTCs stored
+  ecu.permanent_dtc = 0;  // No permanent DTCs either (nothing is kept over a power cycle)
   ecu.cleared = 0;  // Monitors complete: the simulated car has been driven since the last clear
 
   // Initialize Mode 02 freeze frame storage
@@ -71,6 +72,7 @@ void ecu_simClass::update_pots(void)
       if(ecu.dtc == 0)
       {
           ecu.dtc = 1;
+          ecu.permanent_dtc = 1;  // A confirmed DTC with the MIL on is also stored as permanent
           digitalWrite(LED_red, HIGH);
 
           // Capture freeze frame data when DTC is triggered
@@ -81,7 +83,7 @@ void ecu_simClass::update_pots(void)
           freeze_frame[0].maf_airflow = ecu.maf_airflow;
           freeze_frame[0].o2_voltage = ecu.o2_voltage;
           freeze_frame[0].data_stored = true;
-          freeze_frame[0].dtc_code = 0x0100;  // P0100
+          freeze_frame[0].dtc_code = SIM_DTC_1;  // P0100
 
           freeze_frame[1].coolant_temp = ecu.coolant_temp;
           freeze_frame[1].engine_rpm = ecu.engine_rpm;
@@ -90,11 +92,14 @@ void ecu_simClass::update_pots(void)
           freeze_frame[1].maf_airflow = ecu.maf_airflow;
           freeze_frame[1].o2_voltage = ecu.o2_voltage;
           freeze_frame[1].data_stored = true;
-          freeze_frame[1].dtc_code = 0x0200;  // P0200
+          freeze_frame[1].dtc_code = SIM_DTC_2;  // P0200
 
       }else 
       {
+          // The fault is gone and its monitor has passed: the ECU drops the
+          // permanent DTCs itself (a scan tool cannot, see Mode 04)
           ecu.dtc = 0;
+          ecu.permanent_dtc = 0;
           digitalWrite(LED_red, LOW);
 
           // The freeze frames go away together with their DTCs
@@ -178,7 +183,17 @@ uint8_t ecu_simClass::update(void)
        }
 
         // Dispatch to registered mode handlers
-        ModeRegistry::dispatch(can_MsgRx, can_MsgTx, this);
+        bool handled = ModeRegistry::dispatch(can_MsgRx, can_MsgTx, this);
+
+        // A service no handler exists for. Functional request (7DF): no
+        // answer. Physical request (7E0, 7E1, 7E3): the addressed ECU
+        // answers 7F <service> 11 (serviceNotSupported) on its own reply id.
+        uint8_t request_len = can_MsgRx.buf[0];  // Single frame: PCI byte = length
+        if (!handled && can_MsgRx.id != PID_REQUEST &&
+            request_len >= 1 && request_len <= 7) {
+            uint8_t refusal[3] = { NEGATIVE_RESPONSE, can_MsgRx.buf[1], NRC_SERVICE_NOT_SUPPORTED };
+            send_response(refusal, 3, can_MsgRx.id + 8);
+        }
 
        }
     }
@@ -190,6 +205,48 @@ isotp_transfer_t isotp_tx;        // Global ISO-TP transmit context
 pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];  // Queue for multi-ECU responses
 uint8_t pending_transfer_count = 0;
 ecu_simClass ecu_sim;
+
+// Send one complete response message from one ECU
+void ecu_simClass::send_response(const uint8_t* data, uint16_t len, uint16_t can_id) {
+    if (len == 0 || len > sizeof(isotp_tx.data)) {
+        return;
+    }
+
+    if (len <= 7) {
+        CAN_message_t frame;
+        frame.id = can_id;
+        frame.len = 8;
+        frame.buf[0] = len;  // Single frame, length in the low nibble
+        for (uint8_t i = 0; i < 7; i++) {
+            frame.buf[i+1] = (i < len) ? data[i] : 0x00;  // Data, then padding
+        }
+        can1.write(frame);
+    } else if (isotp_tx.state == ISOTP_IDLE && pending_transfer_count == 0) {
+        isotp_init_transfer((uint8_t*)data, len, can_id, data[0] - 0x40, data[1]);
+        isotp_send_first_frame();
+    } else {
+        // Another multi-frame answer is on its way: send this one after it
+        isotp_queue_transfer((uint8_t*)data, len, can_id, data[0] - 0x40, data[1]);
+    }
+}
+
+// Mode 03 / 07 / 0A answer of the engine ECU (SAE J1979 on CAN):
+// response id, number of DTCs, two bytes per DTC
+void ecu_simClass::send_dtc_report(uint8_t response_id, bool stored) {
+    uint8_t report[6];
+    report[0] = response_id;
+    if (!stored) {
+        report[1] = 0x00;  // No DTC of this kind
+        send_response(report, 2, PID_REPLY_ENGINE);
+        return;
+    }
+    report[1] = 0x02;  // 2 DTCs follow (plain number; the MIL bit is in Mode 01 PID 01)
+    report[2] = (SIM_DTC_1 >> 8) & 0xFF;
+    report[3] = SIM_DTC_1 & 0xFF;
+    report[4] = (SIM_DTC_2 >> 8) & 0xFF;
+    report[5] = SIM_DTC_2 & 0xFF;
+    send_response(report, 6, PID_REPLY_ENGINE);
+}
 
 // ISO-TP Implementation Functions
 void ecu_simClass::isotp_init_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid) {

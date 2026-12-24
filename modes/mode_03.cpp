@@ -52,35 +52,13 @@ bool handle_mode_03(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         return false;  // Not our mode, let other handlers try
     }
 
-    // Handle Mode 03 - Request trouble codes
-    if (ecu.dtc == false) {
-        // No DTCs stored - return empty response
-        can_MsgTx.buf[0] = 0x02;              // Length: 2 bytes
-        can_MsgTx.buf[1] = MODE3_RESPONSE;    // Mode 03 response (0x43)
-        can_MsgTx.buf[2] = 0x00;              // 0 DTCs stored
-    } else {
-        // DTCs stored - return the trouble codes
-        can_MsgTx.buf[0] = 0x06;              // Length: 6 bytes
-        can_MsgTx.buf[1] = MODE3_RESPONSE;    // Mode 03 response (0x43)
-        // Per SAE J1979 on CAN (ISO 15765-4): plain number of DTCs in this message.
-        // The MIL bit is not sent here; it is bit 7 of Mode 01 PID 01 byte A.
-        can_MsgTx.buf[2] = 0x02;              // 2 DTCs follow
-
-        // First DTC: P0100 (MAF Circuit Malfunction)
-        // 0x0100 = P0100 in OBD-II DTC format
-        can_MsgTx.buf[3] = 0x01;              // High byte: 0001 0000 = P01xx
-        can_MsgTx.buf[4] = 0x00;              // Low byte: 0000 0000 = P0100
-
-        // Second DTC: P0200 (Injector Circuit Malfunction)
-        // 0x0200 = P0200 in OBD-II DTC format
-        can_MsgTx.buf[5] = 0x02;              // High byte: 0000 0010 = P02xx
-        can_MsgTx.buf[6] = 0x00;              // Low byte: 0000 0000 = P0200
-    }
-
-    // Send response on standard OBD-II reply channel
-    can_MsgTx.id = PID_REPLY;  // 0x7E8 - Engine ECU response
-    can_MsgTx.len = 8;
-    can1.write(can_MsgTx);
+    // Per SAE J1979 on CAN (ISO 15765-4) the count byte is the plain number of
+    // DTCs in this message. The MIL bit is not sent here; it is bit 7 of
+    // Mode 01 PID 01 byte A.
+    //   No DTCs:   7E8 02 43 00
+    //   Fault set: 7E8 06 43 02 01 00 02 00   (P0100 MAF circuit, P0200 injector circuit)
+    // Mode 07 and Mode 0A use the same layout (ecu_simClass::send_dtc_report).
+    ecu_sim->send_dtc_report(MODE3_RESPONSE, ecu.dtc != 0);
 
     return true;  // Mode 03 request handled successfully
 }

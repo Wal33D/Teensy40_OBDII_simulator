@@ -17,7 +17,7 @@ This simulator accurately reproduces the emissions monitoring aspects of OBD-II,
 
 ### Complete OBD-II Emissions Protocol Support
 
-This simulator implements 5 of the 10 OBD-II modes, focusing on the emissions-critical modes:
+This simulator implements 8 of the 10 OBD-II modes:
 
 #### Mode 01 - Request Current Powertrain Data (44 PIDs Implemented)
 **Purpose**: Provide access to current LIVE emissions-related data values. These must be actual sensor readings, not defaults or substitutes.
@@ -61,13 +61,31 @@ This simulator implements 5 of the 10 OBD-II modes, focusing on the emissions-cr
 - **Performance Tracking**: Monitors how often emissions tests run
 - **ISO-TP Protocol**: Multi-frame support for long messages
 
-#### Modes Not Implemented (Not Critical for Basic Simulation)
+#### Mode 06 - Request On-Board Monitoring Test Results (Implemented)
+**Purpose**: The measured values and limits behind the readiness bits.
+
+- `06 00`, `06 20` ... `06 A0`: which monitor IDs (MIDs) have results
+- Results for six MIDs of the engine ECU: O2 sensor (01), catalyst (21), EGR (31), EVAP 0.020" (3C), O2 sensor heater (41), misfire (A1)
+- Every test passes; after Mode 04 value and limits read 0 until the board is powered off and on
+
+#### Mode 07 - Request Pending DTCs (Implemented)
+**Purpose**: Codes detected in the current or last driving cycle.
+
+- No fault: `47 00`. Fault set with SW1: the same two codes as Mode 03
+- Cleared by Mode 04
+
+#### Mode 0A - Request Permanent DTCs (Implemented)
+**Purpose**: Codes a scan tool cannot erase.
+
+- Stored together with the Mode 03 codes when the fault is set with SW1
+- Still reported after Mode 04; gone when the fault is taken away with SW1 or the board is powered off and on
+
+#### Modes Not Implemented
 
 - **Mode 05**: O2 sensor test results (legacy, replaced by Mode 06 on CAN systems)
-- **Mode 06**: On-board monitoring test results (manufacturer-specific format)
-- **Mode 07**: Pending codes (first drive cycle after ECM reset)
 - **Mode 08**: Bidirectional control (mainly EVAP system testing)
-- **Mode 10**: Permanent codes (only module can clear after passing self-test)
+
+A functional request (7DF) for one of these gets no answer; a request sent to one ECU (7E0, 7E1, 7E3) gets `7F <mode> 11` (service not supported) from that ECU.
 
 ### Dynamic Emissions Simulation
 
@@ -123,15 +141,18 @@ Teensy40_OBDII_simulator/
     ├── mode_01.cpp          # Current Data (44 PIDs, 590 lines)
     ├── mode_02.cpp          # Freeze Frame (206 lines)
     ├── mode_03.cpp          # DTCs (88 lines)
-    ├── mode_04.cpp          # Clear DTCs (79 lines)
-    └── mode_09.cpp          # Vehicle Info (348 lines)
+    ├── mode_04.cpp          # Clear DTCs
+    ├── mode_06.cpp          # Monitor Test Results
+    ├── mode_07.cpp          # Pending DTCs
+    ├── mode_09.cpp          # Vehicle Info
+    └── mode_0A.cpp          # Permanent DTCs
 ```
 
 ### Adding New Modes
 
-To add a new OBD mode (e.g., Mode 06 - Test Results):
+To add a new OBD mode (e.g., Mode 08 - Bidirectional Control):
 
-1. **Create** `modes/mode_06.cpp`:
+1. **Create** `modes/mode_08.cpp`:
 ```cpp
 #include "mode_registry.h"
 #include <FlexCAN_T4.h>
@@ -139,22 +160,22 @@ To add a new OBD mode (e.g., Mode 06 - Test Results):
 extern FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;
 extern ecu_t ecu;
 
-bool handle_mode_06(CAN_message_t& can_MsgRx,
+bool handle_mode_08(CAN_message_t& can_MsgRx,
                     CAN_message_t& can_MsgTx,
                     ecu_simClass* ecu_sim) {
-    if (can_MsgRx.buf[1] != MODE6) return false;
+    if (can_MsgRx.buf[1] != MODE8) return false;
 
-    // Your Mode 06 implementation here
+    // Your Mode 08 implementation here
 
     return true;
 }
 
-static ModeRegistrar mode_06_registrar(MODE6, handle_mode_06, "Test Results");
+static ModeRegistrar mode_08_registrar(MODE8, handle_mode_08, "Bidirectional Control");
 ```
 
 2. **Add to** `mode_includes.h`:
 ```cpp
-#include "modes/mode_06.cpp"
+#include "modes/mode_08.cpp"
 ```
 
 3. **Done!** The mode automatically registers and is available.

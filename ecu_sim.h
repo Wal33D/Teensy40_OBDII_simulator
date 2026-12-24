@@ -45,14 +45,14 @@
  *   NOTE: Not available on CAN-based vehicles (2008+).
  *
  * Mode 06 (0x06) - On-Board Monitoring Test Results
- *   STATUS: NOT IMPLEMENTED
+ *   STATUS: IMPLEMENTED (six monitor IDs, engine ECU only)
  *   PURPOSE: Test results for continuously/non-continuously monitored systems.
- *   NOTE: Data format is manufacturer-specific.
+ *   NOTE: Which tests a monitor reports is manufacturer-specific.
  *
  * Mode 07 (0x07) - Pending DTCs (Current Drive Cycle)
- *   STATUS: NOT IMPLEMENTED
- *   PURPOSE: Access codes from first drive cycle after ECM reset.
- *   NOTE: Shows "pending" codes before they mature.
+ *   STATUS: IMPLEMENTED
+ *   PURPOSE: Access codes detected in the current or last driving cycle.
+ *   NOTE: The simulated fault is reported as pending and confirmed at once.
  *
  * Mode 08 (0x08) - Bidirectional Control
  *   STATUS: NOT IMPLEMENTED
@@ -65,16 +65,20 @@
  *   NOTE: Includes multi-frame ISO-TP protocol for long messages.
  *
  * Mode 10 (0x0A) - Permanent DTCs
- *   STATUS: NOT IMPLEMENTED
+ *   STATUS: IMPLEMENTED
  *   PURPOSE: DTCs that only module can clear after successful test.
- *   NOTE: Remains even after Mode 04 clear until self-test passes.
+ *   NOTE: Remain after a Mode 04 clear until the fault is taken away with SW1
+ *         or the board is powered off and on.
  */
 
 #define MODE1               0x01        // Current powertrain data (live emissions data)
 #define MODE2               0x02        // Freeze frame (emissions data when DTC set)
 #define MODE3               0x03        // Emissions-related DTCs ("P" codes)
 #define MODE4               0x04        // Clear emissions diagnostic information
+#define MODE6               0x06        // On-board monitoring test results
+#define MODE7               0x07        // Pending emissions-related DTCs
 #define MODE9               0x09        // Vehicle information (VIN, calibrations)
+#define MODEA               0x0A        // Permanent emissions-related DTCs
 
 /*
  * MODE 01 PID DEFINITIONS - Live Emissions Data
@@ -140,7 +144,18 @@
 #define MODE2_RESPONSE      0x42
 #define MODE3_RESPONSE      0x43
 #define MODE4_RESPONSE      0x44
+#define MODE6_RESPONSE      0x46
+#define MODE7_RESPONSE      0x47
 #define MODE9_RESPONSE      0x49
+#define MODEA_RESPONSE      0x4A
+
+// Negative response: 7F, the service that was asked for, a response code
+#define NEGATIVE_RESPONSE           0x7F
+#define NRC_SERVICE_NOT_SUPPORTED   0x11
+
+// The two DTCs of the simulated fault (set and taken away with SW1)
+#define SIM_DTC_1           0x0100      // P0100 - MAF circuit
+#define SIM_DTC_2           0x0200      // P0200 - injector circuit
 
 /*
  * MODE 09 PIDs - Vehicle Information
@@ -241,7 +256,10 @@ typedef struct{
         unsigned char vehicle_speed;      // Speed for emissions testing modes
         unsigned int maf_airflow;         // Mass Air Flow for fuel calculations
         unsigned int o2_voltage;          // O2 sensor for emissions feedback
-        unsigned char dtc;                // Diagnostic trouble code storage
+        unsigned char dtc;                // 1 = the fault is set: confirmed (Mode 03) and
+                                          // pending (Mode 07) DTCs stored, MIL on
+        unsigned char permanent_dtc;      // 1 = permanent DTCs stored (Mode 0A); Mode 04
+                                          // does not clear them
         unsigned char cleared;            // 1 = service 04 was run since power-up: monitors
                                           // not complete, warm-ups/distance since clear at 0
 }ecu_t;
@@ -295,6 +313,13 @@ class ecu_simClass
   void isotp_send_consecutive_frame(void);
   void isotp_process_transfers(void);
   bool isotp_queue_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
+
+  // Send one complete response message (response id first) from one ECU:
+  // a single frame up to 7 bytes, an ISO-TP multi-frame transfer above that.
+  void send_response(const uint8_t* data, uint16_t len, uint16_t can_id);
+  // Engine ECU answer of Mode 03, 07 and 0A: response id, number of DTCs,
+  // then the two DTCs of the simulated fault when `stored` is true.
+  void send_dtc_report(uint8_t response_id, bool stored);
 
 private:
   

@@ -2,7 +2,7 @@
  * OBD-II Mode 04 - Clear/Reset Emissions Diagnostic Information
  *
  * This mode clears all emissions-related diagnostic information including:
- * - Diagnostic Trouble Codes (DTCs)
+ * - Diagnostic Trouble Codes (DTCs): confirmed and pending, not permanent
  * - Freeze Frame data
  * - Malfunction Indicator Lamp (MIL) status
  * - Number of DTCs
@@ -10,6 +10,7 @@
  *   "not complete" (Mode 01 PID 01 byte D, PID 41 byte D)
  * - Warm-ups since clear (Mode 01 PID 30) and distance since clear (PID 31)
  *   restart at 0
+ * - Monitor test results (Mode 06): value and limits read 0
  *
  * The simulator does not drive the monitors to completion again: readiness
  * stays "not complete" and the two counters stay at 0 until the board is
@@ -52,7 +53,9 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         return false;  // Not our mode, let other handlers try
     }
 
-    // Clear all diagnostic trouble codes
+    // Clear the confirmed (Mode 03) and pending (Mode 07) trouble codes.
+    // Permanent DTCs (Mode 0A, ecu.permanent_dtc) are NOT cleared: no scan
+    // tool can erase them, only the ECU itself once the fault is gone.
     ecu.dtc = false;
 
     // Turn off the Malfunction Indicator Lamp (MIL/Check Engine Light)
