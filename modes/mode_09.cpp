@@ -243,13 +243,16 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * - Ensuring recalls/updates are properly applied
              * - EPA enforcement of emissions standards
              *
-             * FORMAT: 16-17 characters (requires multi-frame ISO-TP)
-             * Total message: 3 header bytes + cal ID bytes
+             * FORMAT: 16 bytes per calibration ID, fixed by SAE J1979
+             * (shorter IDs are padded with 0x00), requires multi-frame ISO-TP
+             * Total message: 3 header bytes + 16 cal ID bytes = 19
              *
              * MULTI-ECU RESPONSE: Each ECU has unique calibration ID
-             * - ECM-EngineControl: 2769011200190170 (16 chars)
-             * - TCM-TransmisCtrl: 00090237271900001 (17 chars)
-             * - FPCM-FuelPumpCtrl: 00090121001900560 (17 chars)
+             * - ECM-EngineControl: 2769011200190170
+             * - TCM-TransmisCtrl: 0009023727190000
+             * - FPCM-FuelPumpCtrl: 0009012100190056
+             * The TCM and FPCM IDs were written with 17 characters
+             * (...1900001, ...1900560); only the first 16 fit and are sent.
              */
             {
                 // Check which ECU should respond based on request ID
@@ -260,12 +263,12 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Determine target ECU from request
                 if (can_MsgRx.id == PID_REQUEST_TRANS) {
                     response_id = PID_REPLY_TRANS;
-                    cal_id = "00090237271900001";  // TCM calibration ID
-                    cal_len = 17;
+                    cal_id = "0009023727190000";  // TCM calibration ID
+                    cal_len = 16;
                 } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
-                    cal_id = "00090121001900560";  // FPCM calibration ID
-                    cal_len = 17;
+                    cal_id = "0009012100190056";  // FPCM calibration ID
+                    cal_len = 16;
                 } else if (can_MsgRx.id == PID_REQUEST) {
                     // Broadcast request - ALL 3 ECUs respond with their calibration IDs
                     // Start ECM immediately, queue TCM and FPCM
@@ -281,28 +284,28 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     for(int i = 0; i < 16; i++) ecm_cal_data[i+3] = ecm_cal[i];
 
                     // TCM calibration ID
-                    uint8_t tcm_cal_data[20];
+                    uint8_t tcm_cal_data[19];
                     tcm_cal_data[0] = MODE9_RESPONSE;
                     tcm_cal_data[1] = CAL_ID_REQUEST;
                     tcm_cal_data[2] = 0x01;
-                    const char* tcm_cal = "00090237271900001";
-                    for(int i = 0; i < 17; i++) tcm_cal_data[i+3] = tcm_cal[i];
+                    const char* tcm_cal = "0009023727190000";
+                    for(int i = 0; i < 16; i++) tcm_cal_data[i+3] = tcm_cal[i];
 
                     // FPCM calibration ID
-                    uint8_t fpcm_cal_data[20];
+                    uint8_t fpcm_cal_data[19];
                     fpcm_cal_data[0] = MODE9_RESPONSE;
                     fpcm_cal_data[1] = CAL_ID_REQUEST;
                     fpcm_cal_data[2] = 0x01;
-                    const char* fpcm_cal = "00090121001900560";
-                    for(int i = 0; i < 17; i++) fpcm_cal_data[i+3] = fpcm_cal[i];
+                    const char* fpcm_cal = "0009012100190056";
+                    for(int i = 0; i < 16; i++) fpcm_cal_data[i+3] = fpcm_cal[i];
 
                     // Start ECM transfer immediately
                     ecu_sim->isotp_init_transfer(ecm_cal_data, 19, PID_REPLY_ENGINE, MODE9, CAL_ID_REQUEST);
                     ecu_sim->isotp_send_first_frame();
 
                     // Queue TCM and FPCM transfers
-                    ecu_sim->isotp_queue_transfer(tcm_cal_data, 20, PID_REPLY_TRANS, MODE9, CAL_ID_REQUEST);
-                    ecu_sim->isotp_queue_transfer(fpcm_cal_data, 20, PID_REPLY_CHASSIS, MODE9, CAL_ID_REQUEST);
+                    ecu_sim->isotp_queue_transfer(tcm_cal_data, 19, PID_REPLY_TRANS, MODE9, CAL_ID_REQUEST);
+                    ecu_sim->isotp_queue_transfer(fpcm_cal_data, 19, PID_REPLY_CHASSIS, MODE9, CAL_ID_REQUEST);
 
                     break;
                 }
@@ -310,7 +313,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Single ECU targeted request
                 if(isotp_tx.state != ISOTP_IDLE) break;
 
-                uint8_t cal_data[20];  // 3 header + max 17 cal ID
+                uint8_t cal_data[19];  // 3 header + 16 cal ID
                 cal_data[0] = MODE9_RESPONSE;
                 cal_data[1] = CAL_ID_REQUEST;
                 cal_data[2] = 0x01;  // 1 data item
@@ -339,7 +342,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              *
              * This was central to detecting the VW "Dieselgate" scandal.
              *
-             * FORMAT: 4 bytes (fits in single frame)
+             * FORMAT: 4 bytes per CVN; 49 06 01 + CVN = 7 bytes, a full single frame
              *
              * MULTI-ECU RESPONSE: All 3 ECUs respond with their unique CVNs
              * - ECM: EB854939
@@ -349,7 +352,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
 
             // ECM - Engine Control Module CVN
             can_MsgTx.id = PID_REPLY_ENGINE;
-            can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
+            can_MsgTx.buf[0] = 0x07;  // Single frame, 7 bytes: 49 06 01 + 4 CVN bytes
             can_MsgTx.buf[2] = CVN_REQUEST;
             can_MsgTx.buf[3] = 0x01;  // 1 CVN
             can_MsgTx.buf[4] = 0xEB;
@@ -362,7 +365,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
 
             // TCM - Transmission Control Module CVN
             can_MsgTx.id = PID_REPLY_TRANS;
-            can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
+            can_MsgTx.buf[0] = 0x07;  // Single frame, 7 bytes: 49 06 01 + 4 CVN bytes
             can_MsgTx.buf[2] = CVN_REQUEST;
             can_MsgTx.buf[3] = 0x01;  // 1 CVN
             can_MsgTx.buf[4] = 0x5D;
@@ -375,7 +378,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
 
             // FPCM - Fuel Pump Control Module CVN
             can_MsgTx.id = PID_REPLY_CHASSIS;
-            can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
+            can_MsgTx.buf[0] = 0x07;  // Single frame, 7 bytes: 49 06 01 + 4 CVN bytes
             can_MsgTx.buf[2] = CVN_REQUEST;
             can_MsgTx.buf[3] = 0x01;  // 1 CVN
             can_MsgTx.buf[4] = 0x8C;
@@ -398,11 +401,12 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * This helps technicians and inspectors understand which module
              * is responsible for specific emissions monitoring functions.
              *
-             * FORMAT: Variable length string (requires multi-frame ISO-TP)
+             * FORMAT: 20 bytes per name, fixed by SAE J1979 (padded with 0x00),
+             * requires multi-frame ISO-TP. Total message: 3 header + 20 = 23 bytes
              * MULTI-ECU RESPONSE: Each ECU returns its unique name
-             * - ECM-EngineControl (23 bytes)
-             * - TCM-TransmisCtrl (22 bytes)
-             * - FPCM-FuelPumpCtrl (23 bytes)
+             * - ECM-EngineControl
+             * - TCM-TransmisCtrl
+             * - FPCM-FuelPumpCtrl
              */
             {
                 // Check which ECU should respond based on request ID
@@ -416,7 +420,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     response_id = PID_REPLY_TRANS;
                     ecu_prefix = "TCM";
                     ecu_name = "TransmisCtrl";
-                    total_len = 22;  // Slightly different length
+                    total_len = 23;
                 } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                     ecu_prefix = "FPCM";
@@ -440,7 +444,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     ecm_name_data[21] = 0x00; ecm_name_data[22] = 0x00;
 
                     // TCM Name: TCM-TransmisCtrl
-                    uint8_t tcm_name_data[22];
+                    uint8_t tcm_name_data[23];
                     tcm_name_data[0] = MODE9_RESPONSE;
                     tcm_name_data[1] = ECU_NAME_REQUEST;
                     tcm_name_data[2] = 0x01;
@@ -448,10 +452,10 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     tcm_name_data[6] = 0x00; tcm_name_data[7] = '-';
                     const char* tcm_nm = "TransmisCtrl";
                     for(int i = 0; i < 13; i++) tcm_name_data[i+8] = tcm_nm[i];
-                    tcm_name_data[21] = 0x00;
+                    tcm_name_data[21] = 0x00; tcm_name_data[22] = 0x00;
 
                     // FPCM Name: FPCM-FuelPumpCtrl
-                    uint8_t fpcm_name_data[24];
+                    uint8_t fpcm_name_data[23];
                     fpcm_name_data[0] = MODE9_RESPONSE;
                     fpcm_name_data[1] = ECU_NAME_REQUEST;
                     fpcm_name_data[2] = 0x01;
@@ -459,15 +463,15 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     fpcm_name_data[7] = 0x00; fpcm_name_data[8] = '-';
                     const char* fpcm_nm = "FuelPumpCtrl";
                     for(int i = 0; i < 12; i++) fpcm_name_data[i+9] = fpcm_nm[i];
-                    fpcm_name_data[21] = 0x00; fpcm_name_data[22] = 0x00; fpcm_name_data[23] = 0x00;
+                    fpcm_name_data[21] = 0x00; fpcm_name_data[22] = 0x00;
 
                     // Start ECM transfer immediately
                     ecu_sim->isotp_init_transfer(ecm_name_data, 23, PID_REPLY_ENGINE, MODE9, ECU_NAME_REQUEST);
                     ecu_sim->isotp_send_first_frame();
 
                     // Queue TCM and FPCM transfers
-                    ecu_sim->isotp_queue_transfer(tcm_name_data, 22, PID_REPLY_TRANS, MODE9, ECU_NAME_REQUEST);
-                    ecu_sim->isotp_queue_transfer(fpcm_name_data, 24, PID_REPLY_CHASSIS, MODE9, ECU_NAME_REQUEST);
+                    ecu_sim->isotp_queue_transfer(tcm_name_data, 23, PID_REPLY_TRANS, MODE9, ECU_NAME_REQUEST);
+                    ecu_sim->isotp_queue_transfer(fpcm_name_data, 23, PID_REPLY_CHASSIS, MODE9, ECU_NAME_REQUEST);
 
                     break;
                 }
@@ -523,7 +527,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * This prevents manufacturers from creating monitors that rarely run,
              * thus avoiding detection of emissions faults.
              *
-             * FORMAT: 43 bytes of performance tracking data (requires multi-frame)
+             * FORMAT: 49 08, number of counters (0x14 = 20), then 20 two-byte
+             * counters = 43 bytes (requires multi-frame)
              */
             {
                 // Only start transfer if not already in progress
@@ -531,10 +536,11 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
 
                 // Performance tracking data (IUMPR - In-Use Monitor Performance Ratio)
                 // Format matches real Mercedes-Benz GLE-Class data (from ECU Modules OBD DATA tab)
-                // Total: 43 bytes (header + IUMPR data using 2-byte counters)
+                // Total: 43 bytes (49 08 + item count + 20 two-byte counters)
                 uint8_t perf_data[43];
                 perf_data[0] = MODE9_RESPONSE;
                 perf_data[1] = PERF_TRACK_REQUEST;
+                perf_data[2] = 0x14;  // Number of data items: 20 counters follow
 
                 // IUMPR Data Format (SAE J1979 standard with 2-byte counters):
                 // Bytes 0-1:  OBDCOND (OBD Monitoring Conditions) - 2 bytes big-endian
@@ -557,7 +563,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Bytes 34-35: SO2SCOND1 (Secondary O2 Conditions Bank 1) - 2 bytes
                 // Bytes 36-37: SO2SCOMP2 (Secondary O2 Completions Bank 2) - 2 bytes
                 // Bytes 38-39: SO2SCOND2 (Secondary O2 Conditions Bank 2) - 2 bytes
-                // Byte 40: Data item count = 0x01
+                // (byte numbers count from the first counter, after the item count)
 
                 uint8_t iumpr_values[] = {
                     // OBDCOND: 5,136 = 0x1410
@@ -606,15 +612,12 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
 
                     // Secondary O2 Sensor Bank 2: Not equipped
                     0x00, 0x00,
-                    0x00, 0x00,
-
-                    // Data item count
-                    0x01
+                    0x00, 0x00
                 };
 
-                // Copy IUMPR data to response buffer
-                for(int i = 0; i < 41; i++) {
-                    perf_data[i+2] = iumpr_values[i];
+                // Copy the 20 counters (40 bytes) behind the item count
+                for(int i = 0; i < 40; i++) {
+                    perf_data[i+3] = iumpr_values[i];
                 }
 
                 // Initialize ISO-TP transfer for multi-frame response (43 bytes total)
