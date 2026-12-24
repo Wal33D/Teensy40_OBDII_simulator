@@ -611,18 +611,8 @@ bool handle_mode_01(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             break;
 
         default:
-            // Send negative response for unsupported PIDs (7F response)
-            can_MsgTx.id = PID_REPLY_ENGINE;
-            can_MsgTx.len = 8;
-            can_MsgTx.buf[0] = 0x03;  // Length: 3 bytes
-            can_MsgTx.buf[1] = 0x7F;  // Negative Response Service Identifier
-            can_MsgTx.buf[2] = 0x01;  // Echo requested service (Mode 1)
-            can_MsgTx.buf[3] = can_MsgRx.buf[2];  // Echo requested PID
-            can_MsgTx.buf[4] = 0x12;  // NRC: requestSequenceError (PID not supported)
-            can_MsgTx.buf[5] = 0x00;  // Padding
-            can_MsgTx.buf[6] = 0x00;  // Padding
-            can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            // Unsupported Mode 01 PID - don't respond (SAE J1979 on CAN: no
+            // negative response; the scan tool times out and shows NO DATA)
             break;
     }
 

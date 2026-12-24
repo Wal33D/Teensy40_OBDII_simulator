@@ -412,7 +412,7 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 
 ### Version 3.0 - Modular Architecture (Current)
 - **Refactored to plugin-based architecture**: Mode handlers now auto-register at compile time
-- **Added proper negative responses**: Unsupported PIDs return ISO 14229 compliant 0x7F response
+- **Unsupported PIDs**: get no response (an earlier version sent a 0x7F frame; see Example 5)
 - **Removed duplicate handlers**: Consolidated Mode 01 implementation
 
 ### CAN ID Communication Fix (Commit 300f14c)
@@ -560,12 +560,11 @@ The simulator cycles through five realistic driving states every 10 seconds with
 - **Formula Accuracy**: All formulas match SAE J1979 specification
 - **Data Ranges**: Values within specified limits
 - **Bit Encoding**: Proper bitmask implementation for PID support
-- **Negative Response**: 0x7F response for unsupported PIDs (NRC 0x12)
+- **Unsupported PIDs**: no response, as SAE J1979 requires on CAN; the scan tool shows NO DATA
 
-### ISO 14229 (UDS) Extensions
-- **Negative Response Format**: `7F [Service] [PID] [NRC]`
-- **NRC 0x12**: Sub-function Not Supported (requestSequenceError)
-- **Proper Error Handling**: Graceful rejection of invalid requests
+### Negative Responses
+- **None are sent**: on CAN a legislated OBD ECU stays silent for a PID it does not support
+- **Format, should one ever be needed**: `03 7F [Service] [NRC]` (three bytes; the PID is not part of it)
 
 ## Usage Examples
 
@@ -677,18 +676,12 @@ CAN ID: 0x7DF
 Data: [02 01 FF 00 00 00 00 00]
 ```
 
-**Response (Negative):**
-```
-CAN ID: 0x7E8
-Data: [03 7F 01 FF 12 00 00 00]
-      [Len NR Svc PID NRC Pad   ]
-```
+**Response:** none.
 
-**Meaning:**
-- `7F` = Negative Response Service Identifier
-- `01` = Echo requested service (Mode 01)
-- `FF` = Echo requested PID
-- `12` = NRC: Sub-function Not Supported
+The simulator sends no frame. The scan tool waits for its timeout and reports
+NO DATA (an ELM327 prints `NO DATA`). This is what SAE J1979 asks for on CAN:
+an ECU answers only the PIDs it supports and sends no negative response for
+the others.
 
 ## Integration with Other Modes
 

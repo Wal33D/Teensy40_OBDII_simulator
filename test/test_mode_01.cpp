@@ -33,3 +33,12 @@ TEST(mode_01_supported_pid_bitmaps_match_what_is_answered) {
         }
     }
 }
+
+// On CAN an ECU does not answer a PID it does not support: no negative
+// response, the scanner times out and shows NO DATA.
+TEST(mode_01_unsupported_pid_gets_no_reply) {
+    CHECK_EQ(request(0x7DF, {0x01, 0x02}).frames.size(), 0);
+    CHECK_EQ(request(0x7DF, {0x01, 0x78}).frames.size(), 0);
+    CHECK_EQ(request(0x7DF, {0x01, 0x60}).frames.size(), 0);  // next bitmap after 01 40
+    CHECK_EQ(request(0x7E0, {0x01, 0x02}).frames.size(), 0);  // same on the engine's own id
+}
