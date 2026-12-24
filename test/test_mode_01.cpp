@@ -51,6 +51,46 @@ TEST(mode_01_supported_pid_bitmaps_match_what_is_answered) {
     }
 }
 
+// The same for the transmission ECU (7E9): it answers exactly the data PIDs
+// its own 01 00 bitmap claims (04 calculated load, 05 coolant temperature).
+TEST(mode_01_transmission_answers_the_pids_its_bitmap_claims) {
+    std::vector<uint8_t> bitmap = request(0x7DF, {0x01, 0x00}).bytes(0x7E9);
+    CHECK_EQ(hex(bitmap), "41 00 18 00 00 00");
+    if (bitmap.size() != 6) return;
+
+    for (int pid = 0x01; pid < 0x20; pid++) {
+        bool claimed = bitmap[2 + (pid - 1) / 8] & (0x80 >> ((pid - 1) % 8));
+        Exchange x = request(0x7DF, {0x01, (uint8_t)pid});
+        std::vector<uint8_t> reply = x.bytes(0x7E9);
+        bool answered = reply.size() >= 3 && reply[0] == 0x41 && reply[1] == pid;
+        if (claimed != answered) {
+            test_fail(__FILE__, __LINE__, "7E9: PID " + hex({(uint8_t)pid}) +
+                      (claimed ? " is in the bitmap but not answered"
+                               : " is answered but not in the bitmap"));
+        }
+    }
+
+    // Both ECUs report the same engine: same value, one frame each.
+    Exchange x = request(0x7DF, {0x01, 0x05});
+    CHECK_EQ(x.frames.size(), 2);
+    CHECK_EQ(frame_text(x.frames.at(0)), "7E8 03 41 05 87 00 00 00 00");
+    CHECK_EQ(frame_text(x.frames.at(1)), "7E9 03 41 05 87 00 00 00 00");
+    x = request(0x7DF, {0x01, 0x04});
+    CHECK_EQ(x.payload(0x7E9), x.payload(0x7E8));
+    CHECK_EQ(x.bytes(0x7E9).size(), 3);
+}
+
+// In a request for several PIDs each ECU puts the ones it supports in its own message.
+TEST(mode_01_batch_gets_the_transmission_pids_from_7E9) {
+    Exchange x = request(0x7DF, {0x01, 0x0C, 0x05, 0x04});
+    CHECK_EQ(x.replies.size(), 2);
+    CHECK_EQ(x.payload(0x7E8), batch_of({0x0C, 0x05, 0x04}));
+    std::vector<uint8_t> tcm = x.bytes(0x7E9);
+    CHECK_EQ(tcm.size(), 5);  // 41 05 tt 04 ll
+    tcm.resize(2);
+    CHECK_EQ(hex(tcm), "41 05");
+}
+
 // On CAN an ECU does not answer a PID it does not support: no negative
 // response, the scanner times out and shows NO DATA.
 TEST(mode_01_unsupported_pid_gets_no_reply) {
@@ -73,7 +113,8 @@ TEST(mode_01_two_pids_are_answered_in_one_single_frame) {
 TEST(mode_01_six_pids_are_answered_in_one_multi_frame_message) {
     std::string expected = batch_of({0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F});
     Exchange x = request(0x7DF, {0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F});
-    CHECK_EQ(x.replies.size(), 1);
+    CHECK_EQ(x.count(0x7E8), 1);
+    CHECK_EQ(x.payload(0x7E9).substr(0, 5), "41 05");  // the transmission's own two PIDs
     CHECK_EQ(x.payload(0x7E8), expected);
     CHECK_EQ(x.bytes(0x7E8).size(), 14);
     CHECK_EQ(frame_text(x.frames.at(0)).substr(0, 15), "7E8 10 0E 41 0C");

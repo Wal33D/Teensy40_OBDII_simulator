@@ -157,12 +157,14 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             break;
 
         case O2_VOLTAGE:  // 0x14 - O2 sensor voltage at time of DTC
-            // Format: 2 bytes
+            // Format: 2 bytes, the layout of Mode 01 PID 14
             // A = voltage (0-255), formula = A * 0.005 volts
-            // B = short term fuel trim (not used here, 0xFF = N/A)
+            // B = short term fuel trim, 0xFF = this sensor is not used for trim
+            // The stored value is the 16-bit reading of the O2 pot: its high
+            // byte is the voltage byte (full scale = 1.275 V)
             can_MsgTx.buf[0] = 0x05;
-            can_MsgTx.buf[4] = freeze_frame[frame_num].o2_voltage & 0x00ff;
-            can_MsgTx.buf[5] = (freeze_frame[frame_num].o2_voltage & 0xff00) >> 8;
+            can_MsgTx.buf[4] = (freeze_frame[frame_num].o2_voltage & 0xff00) >> 8;
+            can_MsgTx.buf[5] = 0xFF;
             can1.write(can_MsgTx);
             break;
 

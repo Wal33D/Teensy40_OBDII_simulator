@@ -42,9 +42,13 @@ TEST(mode_02_answers_carry_the_frame_number_after_the_pid) {
     CHECK_EQ(freeze(0x0D), "42 0D 00 " + one_byte(f.vehicle_speed));
     CHECK_EQ(freeze(0x10), "42 10 00 " + two_bytes(f.maf_airflow));
     CHECK_EQ(freeze(0x11), "42 11 00 " + one_byte(f.throttle_position));
-    // Data bytes of PID 14 are sent low byte first, as before this change.
-    CHECK_EQ(freeze(0x14), "42 14 00 " + hex({(uint8_t)(f.o2_voltage & 0xFF),
-                                               (uint8_t)(f.o2_voltage >> 8)}));
+    // PID 14: A = sensor voltage (one byte, 0.005 V per bit), B = FF (no trim
+    // from this sensor), the layout of service 01 PID 14.
+    CHECK(f.o2_voltage > 0xFF && (f.o2_voltage & 0xFF) != 0xFF);
+    CHECK_EQ(freeze(0x14), "42 14 00 " + hex({(uint8_t)(f.o2_voltage >> 8), 0xFF}));
+    std::vector<uint8_t> live = request(0x7DF, {0x01, 0x14}).bytes(0x7E8);
+    CHECK_EQ(live.size(), 4);
+    if (live.size() == 4) CHECK_EQ((int)live[3], 0xFF);
 
     // Second frame: its own number is echoed.
     CHECK_EQ(freeze(0x0C, 0x01), "42 0C 01 " + two_bytes(freeze_frame[1].engine_rpm));

@@ -112,8 +112,13 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
         // All ECUs respond to supported PID requests
         sendEngineResponse = true;
         sendTransResponse = true;
+    } else if(can_MsgRx.buf[2] == CALCULATED_LOAD || can_MsgRx.buf[2] == ENGINE_COOLANT_TEMP) {
+        // The two data PIDs the transmission ECU claims in its PID 00 bitmap
+        // (0x18 = PIDs 04 and 05): both ECUs answer, with the same value
+        sendEngineResponse = true;
+        sendTransResponse = true;
     } else {
-        // Engine ECU handles most PIDs
+        // Engine ECU handles all other PIDs
         sendEngineResponse = true;
     }
 
@@ -196,7 +201,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.id = PID_REPLY_TRANS;
                 can_MsgTx.buf[0] = 0x06;
                 can_MsgTx.buf[2] = PID_SUPPORTED;
-                can_MsgTx.buf[3] = 0x18;  // Trans supports fewer PIDs
+                can_MsgTx.buf[3] = 0x18;  // Trans supports PIDs 04 and 05 only
                 can_MsgTx.buf[4] = 0x00;
                 can_MsgTx.buf[5] = 0x00;
                 can_MsgTx.buf[6] = 0x00;
@@ -286,6 +291,11 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = CALCULATED_LOAD;
             can_MsgTx.buf[3] = currentLoad;  // Dynamic load value
             mode_01_send(can_MsgTx);
+            if(sendTransResponse) {
+                delay(5);  // Small delay between ECU responses
+                can_MsgTx.id = PID_REPLY_TRANS;  // Same engine load, seen by the transmission ECU
+                mode_01_send(can_MsgTx);
+            }
             break;
 
         case ENGINE_COOLANT_TEMP:  // 0x05
@@ -294,6 +304,11 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = ENGINE_COOLANT_TEMP;
             can_MsgTx.buf[3] = 0x87;  // From Mercedes: 95°C (0x87)
             mode_01_send(can_MsgTx);
+            if(sendTransResponse) {
+                delay(5);  // Small delay between ECU responses
+                can_MsgTx.id = PID_REPLY_TRANS;  // Same coolant temperature from the transmission ECU
+                mode_01_send(can_MsgTx);
+            }
             break;
 
         case SHORT_FUEL_TRIM_1:  // 0x06
