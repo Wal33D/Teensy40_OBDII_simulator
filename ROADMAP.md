@@ -501,11 +501,11 @@ const dtc_definition_t DTC_LIBRARY[] = {
 | Mode 03 | 5.4.3 | ✅ Complete | MIL bit fixed |
 | Mode 04 | 5.4.4 | ✅ Complete | Full clear |
 | Mode 05 | 5.4.5 | ❌ Not Impl | Legacy O2 |
-| Mode 06 | 5.4.6 | ❌ Not Impl | Test results |
-| Mode 07 | 5.4.7 | ❌ Not Impl | Pending DTCs |
+| Mode 06 | 5.4.6 | ✅ Basic | Six monitor IDs, static results |
+| Mode 07 | 5.4.7 | ✅ Basic | Pending = the SW1 fault |
 | Mode 08 | 5.4.8 | ❌ Not Impl | Bidirectional |
 | Mode 09 | 5.4.9 | ✅ Complete | VIN, Cal ID |
-| Mode 10 | 5.4.10 | ❌ Not Impl | Permanent DTCs |
+| Mode 10 | 5.4.10 | ✅ Basic | Kept through Mode 04, not through power-off |
 
 ### ISO 15031 Series
 
@@ -611,9 +611,9 @@ const dtc_definition_t DTC_LIBRARY[] = {
 | v3.0.0 | Oct 2024 | Modular architecture | Released |
 | v3.1.0 | Oct 2024 | Mode 01 fixes (24 bugs) | Released |
 | v3.1.1 | Oct 2024 | Mode 03 MIL bit fix | Released |
-| **v3.2.0** | **TBD** | **Mode 07 - Pending DTCs** | Planned |
-| **v3.3.0** | **TBD** | **Mode 10 - Permanent DTCs** | Planned |
-| **v3.4.0** | **TBD** | **Mode 06 - Test Results** | Planned |
+| **v3.2.0** | **TBD** | **Mode 07 - Pending DTCs** | Basic handler done; trip logic planned |
+| **v3.3.0** | **TBD** | **Mode 10 - Permanent DTCs** | Basic handler done; non-volatile storage planned |
+| **v3.4.0** | **TBD** | **Mode 06 - Test Results** | Basic handler done; live results planned |
 | **v4.0.0** | **TBD** | **Dynamic DTC System** | Planned |
 | **v4.1.0** | **TBD** | **50+ DTC Library** | Planned |
 | **v5.0.0** | **TBD** | **Complete OBD-II (10 modes)** | Goal |

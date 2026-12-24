@@ -39,17 +39,18 @@ This simulator implements 8 of the 10 OBD-II modes:
 #### Mode 03 - Request Emissions-Related DTCs (Implemented)
 **Purpose**: Retrieve stored emissions-related "P" codes that have "matured" and triggered the MIL.
 
-- Returns P0118 (Coolant sensor - affects emissions at cold start)
-- Returns P0130 (O2 sensor - critical for emissions feedback loop)
-- Only shows DTCs that affect emissions compliance
+- Returns P0100 (mass air flow circuit) while the fault is set with SW1
+- Returns P0200 (injector circuit) together with it
+- No fault: `43 00`
 
 #### Mode 04 - Clear/Reset Emissions Diagnostic Information (Implemented)
 **Purpose**: Comprehensive reset of ALL emissions-related diagnostic data.
 
-- Clears emissions DTCs and turns off MIL
+- Clears the confirmed and pending DTCs and turns off the MIL; permanent DTCs (Mode 0A) stay
 - Erases freeze frame data
-- Resets all emissions monitors to "not ready" status
-- Monitors must complete drive cycles to become ready again
+- Resets the catalyst, EVAP, O2 sensor, O2 heater and EGR monitors to "not complete" (Mode 01 PID 01 and 41)
+- Restarts warm-ups (PID 30) and distance (PID 31) since clear at 0, and zeroes the Mode 06 results
+- No drive cycle is simulated: all of this stays reset until the board is powered off and on
 
 #### Mode 09 - Request Vehicle Information (Fully Implemented)
 **Purpose**: Access vehicle identification and calibration data for emissions compliance verification.
@@ -89,39 +90,19 @@ A functional request (7DF) for one of these gets no answer; a request sent to on
 
 ### Dynamic Emissions Simulation
 
-The simulator cycles through realistic driving states that affect emissions:
+While Mode 01 requests keep arriving, the simulator picks one of five driving states at random every 10 seconds and updates its values every 100 ms:
 
-1. **IDLE** (800 RPM, 0 km/h)
-   - Warmed-up engine at optimal temperature for catalytic converter (95°C)
-   - Closed-loop fuel control using O2 sensor feedback
-   - Low emissions state with minimal NOx and HC production
+| State | Engine speed | Vehicle speed | Throttle |
+|-------|--------------|---------------|----------|
+| **IDLE** | about 610 RPM | 0 km/h | 11.8% |
+| **CITY** | about 1,000 RPM | 15-49 km/h | 25% |
+| **ACCELERATING** | about 1,800 RPM | rises 2 km/h per step, up to 80 km/h | 50% |
+| **HIGHWAY** | about 1,600 RPM | 77-79 km/h | 29% |
+| **BRAKING** | falls towards idle | falls 3 km/h per step, down to 0 | 0% |
 
-2. **CITY** (1800 RPM, 45 km/h)
-   - Simulates EPA FTP-75 urban driving cycle conditions
-   - Moderate NOx production, catalyst at working temperature
-   - Fuel trims actively adjusting for emissions compliance
-
-3. **ACCELERATING** (3500 RPM, 90 km/h)
-   - Higher emissions during power enrichment phase
-   - Tests catalyst efficiency under load conditions
-   - Temporary open-loop operation during WOT (wide-open throttle)
-
-4. **HIGHWAY** (2500 RPM, 120 km/h)
-   - Steady-state emissions (HWFET cycle conditions)
-   - Optimal fuel efficiency and lowest emissions
-   - Lean cruise for reduced fuel consumption and CO2
-
-5. **BRAKING** (1200 RPM, 30 km/h)
-   - Deceleration fuel cut-off (DFCO) reduces emissions
-   - O2 sensor shows lean condition (>0.8V)
-   - Zero fuel consumption during engine braking
-
-**Emissions Control Features:**
-- Automatic state transitions every 10 seconds (simulates EPA test cycles)
-- Smooth value interpolation prevents emissions spikes
-- Correlated parameters maintain proper stoichiometric air/fuel ratio
-- O2 sensor oscillation (0.35-0.45V) indicates proper closed-loop control
-- 100ms update rate matches real ECU scan frequency for emissions monitoring
+- Calculated load and mass air flow follow the state; coolant temperature and the other values are fixed (taken from the logged car)
+- O2 sensor voltage moves between 0.35 V and 0.55 V
+- A scanner that stops polling Mode 01 freezes the simulation until it polls again
 
 ## Architecture
 
@@ -224,11 +205,6 @@ Each OBD-II mode has detailed documentation with protocol specifications, formul
   - Real Mercedes-Benz data integration
   - Compliance verification
 
-### Technical Reports
-
-- **[MODE_01_AUDIT.md](MODE_01_AUDIT.md)** - Initial protocol audit findings
-- **[MODE_01_FIXES_SUMMARY.md](MODE_01_FIXES_SUMMARY.md)** - Complete fix documentation
-
 ## Hardware Requirements
 
 - **Teensy 4.0** microcontroller
@@ -246,8 +222,8 @@ GND           ->  GND
 
 Status LEDs:
 Pin 13        ->  Built-in LED
-Pin 19        ->  Red LED (optional)
-Pin 20        ->  Green LED (optional)
+Pin 9         ->  Red LED (optional)
+Pin 8         ->  Green LED (optional)
 ```
 
 ## Installation
@@ -406,13 +382,15 @@ Once flashing completes, the Teensy will automatically **reboot** and begin runn
 
 ## Usage
 
-1. Connect the Teensy to your vehicle's OBD-II port or diagnostic tool
+1. Connect the Teensy to a scan tool or a bench harness (an OBD-II socket wired to the CAN transceiver)
 2. Power on the device (via USB or OBD-II connector)
-3. The simulator automatically starts broadcasting responses
+3. The simulator answers the scan tool's requests; it sends nothing on its own
 4. LEDs indicate status:
-   - **Green flash**: Normal operation
-   - **Red flash**: CAN message received
-   - **Built-in LED**: Heartbeat (500ms interval)
+   - **Green**: flashes for each request received
+   - **Red**: on while the fault is set (MIL on); SW1 sets the fault and takes it away
+   - **Built-in LED**: heartbeat, toggles once a second
+
+**Do not plug the simulator into a vehicle.** It answers as ECUs 7E8, 7E9 and 7EB, the ids the car's own engine and transmission ECUs use, and would disturb the car's diagnostic bus.
 
 ## Testing
 
@@ -481,12 +459,12 @@ Teensy40_OBDII_simulator/
 | Files | 3 | 3 | 12 | 17 |
 | Largest File | 199 lines | 1,133 lines | 590 lines | 598 lines |
 | Modularity | None | None | Full | Full |
-| Protocol Compliance | Partial | Partial | Partial | **100%** |
+| Protocol Compliance | Partial | Partial | Partial | Partial (host-tested, see `make test`) |
 
 ## Version History
 
 ### v3.1.0 (2024) - Protocol Compliance & Documentation by Wal33D
-- **Critical Protocol Fixes**: 23 bugs corrected for 100% SAE J1979 compliance
+- **Critical Protocol Fixes**: 23 protocol bugs corrected
   - Fixed 20 missing CAN IDs (PIDs 0x31-0x58)
   - Corrected O2 voltage range (0.35V-0.55V per spec)
   - Fixed fuel rail pressure formula (400 kPa realistic value)

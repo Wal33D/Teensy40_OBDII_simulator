@@ -5,14 +5,14 @@
  * that have triggered the Malfunction Indicator Lamp (MIL/Check Engine Light).
  *
  * MODE 03 OVERVIEW:
- * - Returns confirmed/matured DTCs only (not pending codes)
- * - DTCs are emissions-related powertrain codes ("P0" and "P2" codes)
+ * - Returns confirmed/matured DTCs only (pending codes: Mode 07)
+ * - DTCs are emissions-related codes, mostly powertrain ("P") codes
  * - First byte indicates number of DTCs stored
  * - Each DTC is 2 bytes in standardized format
  *
  * DTC FORMAT:
  * Byte 1 (High byte):
- *   Bits 7-6: DTC type (00=P0, 01=P2, 10=P3, 11=U codes)
+ *   Bits 7-6: Letter of the code (00 = P, 01 = C, 10 = B, 11 = U)
  *   Bits 5-4: First digit of code
  *   Bits 3-0: Second digit of code
  * Byte 2 (Low byte):

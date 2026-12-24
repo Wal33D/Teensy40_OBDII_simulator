@@ -71,7 +71,7 @@ P 0 1 0 0
 Each DTC is transmitted as 2 bytes in the CAN response:
 
 **Byte 1 (High Byte)**:
-- Bits 7-6: DTC type (00=P0xxx, 01=P1xxx, 10=P2xxx, 11=P3xxx/U)
+- Bits 7-6: Letter of the code (00 = P, 01 = C, 10 = B, 11 = U)
 - Bits 5-4: First digit of code (0-3)
 - Bits 3-0: Second digit of code (0-9)
 
@@ -488,14 +488,14 @@ Mode 03 works in conjunction with other OBD-II modes for comprehensive emissions
 - Resets emissions monitor readiness
 
 **Mode 07** - Pending DTCs:
-- Shows codes detected but not yet confirmed
+- Shows codes detected in the current or last driving cycle
 - Helps identify intermittent issues before MIL illuminates
-- One-trip codes awaiting second trip confirmation
+- In this simulator: the same two codes as Mode 03 while the fault is set (`47 02 01 00 02 00`), `47 00` otherwise
 
-**Mode 10** - Permanent DTCs:
+**Mode 10 (0x0A)** - Permanent DTCs:
 - Codes that cannot be cleared with Mode 04
 - Require actual repair and drive cycle self-clearing
-- Not implemented in this simulator
+- In this simulator: stored with the fault, still reported after Mode 04 (`4A 02 01 00 02 00`), gone when SW1 takes the fault away or the board is powered off and on
 
 ## Implementation Notes
 

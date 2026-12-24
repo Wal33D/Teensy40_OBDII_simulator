@@ -48,9 +48,13 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 - **Formula**: Bit-encoded (see SAE J1979 for full breakdown)
   - Byte A, Bit 7: MIL status (0=off, 1=on)
   - Byte A, Bits 0-6: Number of DTCs stored
-  - Bytes B-D: Monitor completion status
+  - Byte B: continuous monitors; bits 0-2 = supported (misfire, fuel system, components), bits 4-6 = not complete
+  - Byte C: non-continuous monitors supported (bit 0 catalyst, 2 EVAP, 5 O2 sensor, 6 O2 sensor heater, 7 EGR/VVT)
+  - Byte D: the same bits, 1 = not complete since the codes were cleared
 - **Data Range**: 4 bytes
-- **Example**: `0x00 07 E5 00` = MIL off, 0 DTCs, monitors complete
+- **Example**: `00 07 E5 00` = MIL off, 0 DTCs, five monitors supported and complete
+- **After Mode 04**: `00 07 E5 E5` (the five monitors not complete) until the board is powered off and on
+- **With the fault set**: byte A = `82` (MIL on, 2 DTCs)
 - **Emissions Relevance**: Shows which emission monitors have completed their self-tests
 
 #### PID 0x04 - Calculated Engine Load
@@ -333,21 +337,22 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 - **Description**: Count of engine warm-up cycles
 - **Formula**: `A` (count)
 - **Data Range**: 0-255
-- **Example**: `0xFF` → 255 warm-ups
+- **Example**: `0xFF` → 255 warm-ups; `0x00` after Mode 04
 - **Emissions Relevance**: Monitors must complete within 40 warm-up cycles
 
 #### PID 0x31 - Distance Since DTCs Cleared
 - **Description**: Distance since codes were cleared
 - **Formula**: `(A × 256) + B` (km)
 - **Data Range**: 0-65,535 km
-- **Example**: `0xFFFF` → 65,535 km
+- **Example**: `0xFFFF` → 65,535 km; `0x0000` after Mode 04
 - **Emissions Relevance**: Indicates if vehicle was recently cleared before I/M test
 
 #### PID 0x41 - Monitor Status This Drive Cycle
 - **Description**: Monitor completion status for current cycle
-- **Formula**: Bit-encoded (similar to PID 0x01)
+- **Formula**: Bit-encoded like PID 0x01, but bytes B (bits 0-2) and C = monitor enabled this cycle, byte D = not complete this cycle
 - **Data Range**: 4 bytes
-- **Example**: `0x00 05 E0 24`
+- **Example**: `00 05 E4 24` = EVAP, O2 sensor, O2 heater and EGR enabled; EVAP and O2 sensor not complete yet
+- **After Mode 04**: `00 05 E4 E4`
 - **Emissions Relevance**: Shows real-time monitor completion progress
 
 #### PID 0x42 - Control Module Voltage
@@ -733,10 +738,11 @@ Mode 01 data integrates with other OBD-II modes:
 - MIL status in PID 0x01 indicates if DTCs are present
 
 ### Mode 04 (Clear DTCs)
-- Resets PID 0x21 (Distance with MIL) to 0
+- PID 0x21 (Distance with MIL) is always 0 in this simulator
 - Resets PID 0x30 (Warm-ups) to 0
 - Resets PID 0x31 (Distance since clear) to 0
-- Clears Monitor Status (PID 0x01)
+- Sets the non-continuous monitors in PID 0x01 and PID 0x41 to "not complete"
+- These stay reset until the board is powered off and on
 
 ### Mode 09 (Vehicle Info)
 - ECU identification determines which Mode 01 PIDs are supported

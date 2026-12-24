@@ -52,7 +52,7 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   pinMode(SW1,INPUT_PULLUP);
   pinMode(SW2,INPUT_PULLUP);
   can1.begin();
-  can1.setBaudRate(500000);
+  can1.setBaudRate(baud);  // 500000 for OBD-II on CAN (the sketch passes it)
   can1.setMBFilter(ACCEPT_ALL);
   can1.distribute();
   can1.mailboxStatus();
