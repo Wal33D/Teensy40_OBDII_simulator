@@ -167,7 +167,9 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             case BRAKING:
                 // Braking: decreasing RPM and speed
                 if(currentRPM > 0x0990) currentRPM -= 0x50;  // Decrease RPM
-                if(currentSpeed > 0) currentSpeed -= 3;       // Decrease speed
+                // Decrease speed, stopping at 0: currentSpeed is unsigned, so
+                // 1 - 3 or 2 - 3 would wrap around to 254 / 255 km/h
+                currentSpeed = (currentSpeed > 3) ? currentSpeed - 3 : 0;
                 currentLoad = 0x20;                           // Low load
                 currentThrottle = 0x00;                       // 0% throttle
                 break;

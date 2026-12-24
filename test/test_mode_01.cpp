@@ -27,7 +27,43 @@ std::string batch_of(std::initializer_list<uint8_t> pids) {
     return hex(expected);
 }
 
+// Vehicle speed (01 0D) as the next poll sees it, at least 100 ms after the
+// last one so the driving simulation takes one step.
+int next_speed() {
+    advance(101);
+    std::vector<CAN_message_t> sent = send_raw(0x7DF, {0x02, 0x01, 0x0D});
+    if (sent.size() != 1 || sent[0].buf[2] != 0x0D) return -1;
+    return sent[0].buf[3];
+}
+
 }  // namespace
+
+// The driving simulation picks a new state every 10 s with random(0, 5):
+// 0 idle, 1 city, 2 accelerating, 3 highway, 4 braking. Braking takes 3 km/h
+// off per step; from a speed that is not a multiple of 3 it has to stop at 0.
+TEST(mode_01_speed_stops_at_zero_while_braking) {
+    fake::random_offset = 3;  // highway
+    advance(10001);
+    int speed = next_speed();
+    CHECK_EQ(speed, 79);
+
+    fake::random_offset = 4;  // braking, and braking again after each 10 s
+    advance(10001);
+    for (int step = 0; step < 40; step++) {
+        int now = next_speed();
+        if (now > speed)
+            test_fail(__FILE__, __LINE__, "speed went from " + to_text(speed) + " to " +
+                      to_text(now) + " km/h while braking");
+        speed = now;
+    }
+    CHECK_EQ(speed, 0);
+
+    // Leave the simulation in idle for the tests that follow.
+    fake::random_offset = 0;
+    advance(10001);
+    CHECK_EQ(next_speed(), 0);
+    CHECK_EQ(next_speed(), 0);
+}
 
 // A scanner polls only the PIDs the bitmaps claim, so each bitmap (01 00,
 // 01 20, 01 40) has to match what the handler answers, PID by PID.
