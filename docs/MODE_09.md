@@ -489,8 +489,8 @@ counters each monitor has a pair:
 10  O2SCOND2    00 00        0
 11  EGRCOMP     B2 21   45,601   EGR/VVT completions
 12  EGRCOND     0C 10    3,088   EGR/VVT conditions
-13  AIRCOMP     B2 00   45,568   Secondary air completions
-14  AIRCOND     00 00        0   Secondary air conditions
+13  AIRCOMP     00 00        0   Secondary air (not equipped: no such monitor in Mode 01 PID 01)
+14  AIRCOND     00 00        0
 15  EVAPCOMP    00 01        1   EVAP completions
 16  EVAPCOND    B7 03   46,851   EVAP conditions
 17  SO2SCOMP1   1A 0E    6,670   Secondary O2 sensor bank 1 completions
@@ -531,7 +531,7 @@ Flow Control: 7E0: 30 00 0A 00 00 00 00 00
 Frame 2 (CF): 7E8: 21 2E FF FF 14 10 FF FF  # CF #1
 Frame 3 (CF): 7E8: 22 67 10 FF FF 14 10 00  # CF #2
 Frame 4 (CF): 7E8: 23 00 00 00 B2 21 0C 10  # CF #3
-Frame 5 (CF): 7E8: 24 B2 00 00 00 00 01 B7  # CF #4
+Frame 5 (CF): 7E8: 24 00 00 00 00 00 01 B7  # CF #4
 Frame 6 (CF): 7E8: 25 03 1A 0E 14 10 00 00  # CF #5
 Frame 7 (CF): 7E8: 26 00 00 00 00 00 00 00  # CF #6 (2 data bytes, then padding)
 ```
@@ -1119,7 +1119,7 @@ Step 4-9: Six Consecutive Frames
   CF #1: 21 2E FF FF 14 10 FF FF
   CF #2: 22 67 10 FF FF 14 10 00
   CF #3: 23 00 00 00 B2 21 0C 10
-  CF #4: 24 B2 00 00 00 00 01 B7
+  CF #4: 24 00 00 00 00 00 01 B7
   CF #5: 25 03 1A 0E 14 10 00 00
   CF #6: 26 00 00 00 00 00 00 00  (2 data bytes, then padding)
 

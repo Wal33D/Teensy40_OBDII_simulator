@@ -45,14 +45,14 @@ TEST(mode_09_iumpr_starts_with_the_item_count_then_20_counters) {
     CHECK_EQ(x.payload(0x7E8),
              "49 08 14"
              " 14 10 B2 2E FF FF 14 10 FF FF 67 10 FF FF 14 10 00 00 00 00"
-             " B2 21 0C 10 B2 00 00 00 00 01 B7 03 1A 0E 14 10 00 00 00 00");
+             " B2 21 0C 10 00 00 00 00 00 01 B7 03 1A 0E 14 10 00 00 00 00");
     CHECK_EQ(reply.size(), 43);
 
     // On the bus: first frame with length 0x2B, then six consecutive frames.
     const char* on_the_bus[] = {
         "7E8 10 2B 49 08 14 14 10 B2", "7E8 21 2E FF FF 14 10 FF FF",
         "7E8 22 67 10 FF FF 14 10 00", "7E8 23 00 00 00 B2 21 0C 10",
-        "7E8 24 B2 00 00 00 00 01 B7", "7E8 25 03 1A 0E 14 10 00 00",
+        "7E8 24 00 00 00 00 00 01 B7", "7E8 25 03 1A 0E 14 10 00 00",
         "7E8 26 00 00 00 00 00 00 00",
     };
     CHECK_EQ(x.frames.size(), 7);

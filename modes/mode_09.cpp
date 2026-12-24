@@ -574,9 +574,10 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     // EGR/VVT Conditions: 3,088 = 0x0C10
                     0x0C, 0x10,
 
-                    // Secondary Air Completions: 45,568 = 0xB200
-                    0xB2, 0x00,
-                    // Secondary Air Conditions: 0 = 0x0000
+                    // Secondary Air: Not equipped (Mode 01 PID 01 byte C has no
+                    // secondary air monitor, Mode 06 no monitor ID 71): 0 over 0.
+                    // Was B2 00 over 00 00 (45,568 completions, no conditions).
+                    0x00, 0x00,
                     0x00, 0x00,
 
                     // EVAP Completions: 1 = 0x0001
