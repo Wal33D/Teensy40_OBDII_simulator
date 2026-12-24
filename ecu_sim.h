@@ -179,6 +179,7 @@
 #define PID_REQUEST         0x7DF       // Functional broadcast request
 #define PID_REQUEST_ENGINE  0x7E0       // Physical request to Engine ECU
 #define PID_REQUEST_TRANS   0x7E1       // Physical request to Transmission ECU
+#define PID_REQUEST_FPCM    0x7E3       // Physical request to Fuel Pump ECU (answers on 0x7EB)
 #define PID_REPLY_ENGINE    0x7E8       // Engine/Powertrain ECU response
 #define PID_REPLY_TRANS     0x7E9       // Transmission ECU response
 #define PID_REPLY_HYBRID    0x7EA       // Hybrid/Electric ECU response
@@ -298,6 +299,8 @@ typedef struct {
 extern pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];
 extern uint8_t pending_transfer_count;
 
+struct CAN_message_t;  // One CAN frame, defined in FlexCAN_T4.h
+
 class ecu_simClass
 {
   
@@ -314,8 +317,17 @@ class ecu_simClass
   void isotp_process_transfers(void);
   bool isotp_queue_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
 
+  // Addressing (ISO 15765-4). A functional request (0x7DF) addresses every
+  // ECU, a physical request (0x7E0, 0x7E1, 0x7E3) only the ECU that answers
+  // on request id + 8. True when the ECU answering on `reply_id` is
+  // addressed by the request being handled.
+  bool addressed(uint16_t reply_id);
+  // Put one single-frame answer (frame.id = the ECU's reply id) on the bus.
+  // Nothing is sent when that ECU is not addressed by the request.
+  void send_frame(const CAN_message_t& frame);
   // Send one complete response message (response id first) from one ECU:
   // a single frame up to 7 bytes, an ISO-TP multi-frame transfer above that.
+  // Nothing is sent when that ECU is not addressed by the request.
   void send_response(const uint8_t* data, uint16_t len, uint16_t can_id);
   // Engine ECU answer of Mode 03, 07 and 0A: response id, number of DTCs,
   // then the two DTCs of the simulated fault when `stored` is true.

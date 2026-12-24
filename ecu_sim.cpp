@@ -23,6 +23,24 @@ Bounce pushbuttonSW2 = Bounce(SW2, 10);
 FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;  // can1 port 
 extern uint16_t flash_led_tick;
 
+// Reply id of the ECU the current request is addressed to:
+// 0 = all of them (functional request on 0x7DF), else 0x7E8, 0x7E9 or 0x7EB
+static uint16_t request_target = 0;
+
+// The services each simulated ECU has. A physical request for any other
+// service is refused with 7F <service> 11.
+static bool ecu_has_service(uint16_t reply_id, uint8_t service) {
+    if (!ModeRegistry::has_mode(service)) {
+        return false;                                    // No ECU has it
+    }
+    switch (reply_id) {
+        case PID_REPLY_ENGINE:  return true;             // ECM: every implemented mode
+        case PID_REPLY_TRANS:   return service == MODE1 || service == MODE9;  // TCM
+        case PID_REPLY_CHASSIS: return service == MODE9; // FPCM
+    }
+    return false;
+}
+
 ecu_simClass::ecu_simClass() {
  
 }
@@ -145,7 +163,7 @@ uint8_t ecu_simClass::update(void)
      if (can_MsgRx.id == PID_REQUEST ||
          can_MsgRx.id == PID_REQUEST_ENGINE ||
          can_MsgRx.id == PID_REQUEST_TRANS ||
-         can_MsgRx.id == 0x7E3)  // FPCM request
+         can_MsgRx.id == PID_REQUEST_FPCM)  // FPCM request
      {
        digitalWrite(LED_green, HIGH);
        flash_led_tick = 0;
@@ -157,7 +175,7 @@ uint8_t ecu_simClass::update(void)
            uint16_t response_id = PID_REPLY_ENGINE;  // Default to ECM
            if (can_MsgRx.id == PID_REQUEST_TRANS) {
                response_id = PID_REPLY_TRANS;  // TCM
-           } else if (can_MsgRx.id == 0x7E3) {
+           } else if (can_MsgRx.id == PID_REQUEST_FPCM) {
                response_id = PID_REPLY_CHASSIS;  // FPCM
            }
 
@@ -182,17 +200,29 @@ uint8_t ecu_simClass::update(void)
            return 0;
        }
 
-        // Dispatch to registered mode handlers
-        bool handled = ModeRegistry::dispatch(can_MsgRx, can_MsgTx, this);
+        // Who is asked: every ECU (functional, 0x7DF) or the one ECU behind
+        // a physical request id (0x7E0 -> 0x7E8, 0x7E1 -> 0x7E9, 0x7E3 -> 0x7EB).
+        // The handlers build the answers of all ECUs; send_frame() and
+        // send_response() drop those of ECUs that were not asked.
+        request_target = (can_MsgRx.id == PID_REQUEST) ? 0 : can_MsgRx.id + 8;
 
-        // A service no handler exists for. Functional request (7DF): no
-        // answer. Physical request (7E0, 7E1, 7E3): the addressed ECU
-        // answers 7F <service> 11 (serviceNotSupported) on its own reply id.
+        // Dispatch to registered mode handlers. A physical request for a
+        // service the addressed ECU does not have is not dispatched at all
+        // (a Mode 04 sent to the transmission ECU must not clear the
+        // engine's codes).
+        bool handled = false;
+        if (request_target == 0 || ecu_has_service(request_target, can_MsgRx.buf[1])) {
+            handled = ModeRegistry::dispatch(can_MsgRx, can_MsgTx, this);
+        }
+
+        // A service the ECU(s) asked do not have. Functional request: no
+        // answer. Physical request: the addressed ECU answers
+        // 7F <service> 11 (serviceNotSupported) on its own reply id.
         uint8_t request_len = can_MsgRx.buf[0];  // Single frame: PCI byte = length
-        if (!handled && can_MsgRx.id != PID_REQUEST &&
+        if (!handled && request_target != 0 &&
             request_len >= 1 && request_len <= 7) {
             uint8_t refusal[3] = { NEGATIVE_RESPONSE, can_MsgRx.buf[1], NRC_SERVICE_NOT_SUPPORTED };
-            send_response(refusal, 3, can_MsgRx.id + 8);
+            send_response(refusal, 3, request_target);
         }
 
        }
@@ -206,9 +236,21 @@ pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];  // Queue for multi
 uint8_t pending_transfer_count = 0;
 ecu_simClass ecu_sim;
 
-// Send one complete response message from one ECU
+// True when the ECU that answers on reply_id is addressed by the current request
+bool ecu_simClass::addressed(uint16_t reply_id) {
+    return request_target == 0 || request_target == reply_id;
+}
+
+// One single-frame answer from the ECU in frame.id, if that ECU was asked
+void ecu_simClass::send_frame(const CAN_message_t& frame) {
+    if (addressed(frame.id)) {
+        can1.write(frame);
+    }
+}
+
+// Send one complete response message from one ECU, if that ECU was asked
 void ecu_simClass::send_response(const uint8_t* data, uint16_t len, uint16_t can_id) {
-    if (len == 0 || len > sizeof(isotp_tx.data)) {
+    if (len == 0 || len > sizeof(isotp_tx.data) || !addressed(can_id)) {
         return;
     }
 

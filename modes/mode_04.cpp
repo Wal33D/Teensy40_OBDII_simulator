@@ -84,7 +84,7 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
     can_MsgTx.len = 8;
 
     // Send the response
-    can1.write(can_MsgTx);
+    ecu_sim->send_frame(can_MsgTx);
 
     return true;  // Mode 04 handled the request
 }

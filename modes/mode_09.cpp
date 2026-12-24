@@ -140,7 +140,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x10;  // Bit 4 set
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             // Small delay between ECU responses (realistic timing)
             delay(5);
@@ -154,7 +154,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);
 
@@ -167,7 +167,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case VIN_REQUEST:  // 0x02 - Vehicle Identification Number
@@ -190,7 +190,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Determine target ECU from request
                 if (can_MsgRx.id == PID_REQUEST_TRANS) {
                     response_id = PID_REPLY_TRANS;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                 } else if (can_MsgRx.id == PID_REQUEST) {
                     // Broadcast request - all ECUs respond
@@ -265,7 +265,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     response_id = PID_REPLY_TRANS;
                     cal_id = "0009023727190000";  // TCM calibration ID
                     cal_len = 16;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                     cal_id = "0009012100190056";  // FPCM calibration ID
                     cal_len = 16;
@@ -359,7 +359,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x85;
             can_MsgTx.buf[6] = 0x49;
             can_MsgTx.buf[7] = 0x39;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);  // Realistic delay between ECU responses
 
@@ -372,7 +372,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xEF;
             can_MsgTx.buf[6] = 0x71;
             can_MsgTx.buf[7] = 0xAD;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);  // Realistic delay between ECU responses
 
@@ -385,7 +385,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xD7;
             can_MsgTx.buf[6] = 0xFF;
             can_MsgTx.buf[7] = 0x6C;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case ECU_NAME_REQUEST:  // 0x0A - ECU Name
@@ -421,7 +421,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     ecu_prefix = "TCM";
                     ecu_name = "TransmisCtrl";
                     total_len = 23;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                     ecu_prefix = "FPCM";
                     ecu_name = "FuelPumpCtrl";
@@ -531,6 +531,9 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * counters = 43 bytes (requires multi-frame)
              */
             {
+                // Engine ECU data: a request sent to another ECU gets no answer
+                if(!ecu_sim->addressed(PID_REPLY_ENGINE)) break;
+
                 // Only start transfer if not already in progress
                 if(isotp_tx.state != ISOTP_IDLE) break;
 
@@ -645,7 +648,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x18;
             can_MsgTx.buf[6] = 0x00;  // Padding
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         default:
