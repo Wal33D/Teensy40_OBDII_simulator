@@ -628,7 +628,7 @@ Data: [02 01 00 00 00 00 00 00]
 **Response 1 (Engine ECU):**
 ```
 CAN ID: 0x7E8
-Data: [06 41 00 BF BE B8 93 00]
+Data: [06 41 00 BF BF B8 93 00]
       [Len +40 PID Bitmask   Pad]
 ```
 
@@ -640,8 +640,8 @@ Data: [06 41 00 18 00 00 00 00]
 
 **Decoding Engine Bitmask:**
 ```
-0xBF = 1011 1111 → PIDs 01,03,04,05,06,07,08,09
-0xBE = 1011 1110 → PIDs 0B,0C,0D,0E,0F,10
+0xBF = 1011 1111 → PIDs 01,03,04,05,06,07,08
+0xBF = 1011 1111 → PIDs 09,0B,0C,0D,0E,0F,10
 0xB8 = 1011 1000 → PIDs 11,13,14,15
 0x93 = 1001 0011 → PIDs 19,1C,1F,20
 ```

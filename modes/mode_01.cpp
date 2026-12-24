@@ -131,9 +131,9 @@ bool handle_mode_01(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 can_MsgTx.buf[0] = 0x06;
                 can_MsgTx.buf[2] = PID_SUPPORTED;
                 // Bitmask showing supported PIDs 01-20
-                // 0xBF = 01,03-09 | 0xBE = 0B-10 | 0xB8 = 11,13-15 | 0x93 = 19,1C,1F + PID 20 supported
-                can_MsgTx.buf[3] = 0xBF;  // PIDs 01,03,04,05,06,07,08,09
-                can_MsgTx.buf[4] = 0xBE;  // PIDs 0B,0C,0D,0E,0F,10
+                // 0xBF = 01,03-08 | 0xBF = 09,0B-10 | 0xB8 = 11,13-15 | 0x93 = 19,1C,1F + PID 20 supported
+                can_MsgTx.buf[3] = 0xBF;  // PIDs 01,03,04,05,06,07,08
+                can_MsgTx.buf[4] = 0xBF;  // PIDs 09,0B,0C,0D,0E,0F,10 (bit 0 = PID 10, MAF)
                 can_MsgTx.buf[5] = 0xB8;  // PIDs 11,13,14,15 (added PID 14 support)
                 can_MsgTx.buf[6] = 0x93;  // PIDs 19,1C,1F, PID 20
                 can1.write(can_MsgTx);
