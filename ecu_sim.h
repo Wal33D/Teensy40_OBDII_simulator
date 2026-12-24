@@ -82,6 +82,7 @@
  */
 #define PID_SUPPORTED       0x00        // Bit-encoded PIDs supported [01-20]
 #define MONITOR_STATUS      0x01        // Emissions monitor status since DTCs cleared
+#define FREEZE_DTC          0x02        // DTC that stored the freeze frame (answered in Mode 02 only)
 #define FUEL_SYSTEM_STATUS  0x03        // Fuel system status (open/closed loop)
 #define CALCULATED_LOAD     0x04        // Engine load value for emissions calculations
 #define ENGINE_COOLANT_TEMP 0x05        // Coolant temp affects emissions control
