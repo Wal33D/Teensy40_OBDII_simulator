@@ -402,6 +402,17 @@ Compatible with any OBD-II scanner or software:
 - **ELM327** based tools
 - Custom diagnostic software
 
+### Host tests (no hardware)
+
+`make test` builds the protocol code (`ecu_sim.cpp`, `mode_registry.cpp`, `modes/*.cpp`) with the computer's own C++ compiler against small fakes of the Arduino, Bounce and FlexCAN_T4 calls (`test/fake/`), sends request frames to the simulator and checks the reply frames byte by byte. It needs only `make` and `clang++`: no Teensy toolchain, no downloads.
+
+```bash
+make test             # every test
+make test T=mode_03   # only tests whose name contains "mode_03"
+```
+
+The tests live in `test/test_*.cpp`; `test/harness.h` describes the helpers. A passing host test shows that the bytes on the bus follow the standard; it does not replace a run on the Teensy with a real scanner.
+
 ## Data Accuracy
 
 All simulated values are based on real vehicle data:
