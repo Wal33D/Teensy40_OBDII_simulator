@@ -6,7 +6,14 @@
  * - Freeze Frame data
  * - Malfunction Indicator Lamp (MIL) status
  * - Number of DTCs
- * - Test results for emissions monitoring systems
+ * - Readiness: every supported non-continuous monitor goes back to
+ *   "not complete" (Mode 01 PID 01 byte D, PID 41 byte D)
+ * - Warm-ups since clear (Mode 01 PID 30) and distance since clear (PID 31)
+ *   restart at 0
+ *
+ * The simulator does not drive the monitors to completion again: readiness
+ * stays "not complete" and the two counters stay at 0 until the board is
+ * powered off and on.
  *
  * Important: Clearing DTCs does not fix the underlying problem. If the fault
  * condition still exists, the MIL will re-illuminate and DTCs will be set
@@ -36,7 +43,8 @@ extern freeze_frame_t freeze_frame[2];
  * - Clear freeze frame data
  * - Turn off MIL (Check Engine Light)
  * - Reset number of DTCs to zero
- * - Clear test results for continuous and non-continuous monitors
+ * - Reset the readiness status of the monitors to "not complete"
+ * - Restart warm-ups and distance since clear at zero
  */
 bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simClass* ecu_sim) {
     // Check if this is a Mode 04 request
@@ -54,6 +62,10 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
     // Freeze frames capture the vehicle's operating conditions when a DTC was set
     freeze_frame[0].data_stored = false;
     freeze_frame[1].data_stored = false;
+
+    // Readiness and the "since clear" counters start again (read in Mode 01:
+    // PID 01, 30, 31, 41). Happens on every clear, with or without a DTC.
+    ecu.cleared = 1;
 
     // Prepare positive response to Mode 04 request
     // Per SAE J1979, the response has no additional data beyond the mode echo

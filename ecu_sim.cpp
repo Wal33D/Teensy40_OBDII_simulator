@@ -37,6 +37,7 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   can1.mailboxStatus();
 
   ecu.dtc = 0;  // No emissions DTCs stored
+  ecu.cleared = 0;  // Monitors complete: the simulated car has been driven since the last clear
 
   // Initialize Mode 02 freeze frame storage
   // Required by OBD-II to help diagnose intermittent emissions faults

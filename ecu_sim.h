@@ -242,6 +242,8 @@ typedef struct{
         unsigned int maf_airflow;         // Mass Air Flow for fuel calculations
         unsigned int o2_voltage;          // O2 sensor for emissions feedback
         unsigned char dtc;                // Diagnostic trouble code storage
+        unsigned char cleared;            // 1 = service 04 was run since power-up: monitors
+                                          // not complete, warm-ups/distance since clear at 0
 }ecu_t;
 
 /*

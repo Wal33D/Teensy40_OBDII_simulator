@@ -31,6 +31,21 @@ extern freeze_frame_t freeze_frame[2];
 #define MODE_01_MAX_PIDS 6
 #define MODE_01_MSG_SIZE (1 + MODE_01_MAX_PIDS * 5)  // 0x41 + 6 x (PID + up to 4 data bytes)
 
+/*
+ * Non-continuous monitors of this (spark ignition) engine, as bits of
+ * PID 01 / PID 41 bytes C and D:
+ *   bit 0 catalyst, bit 1 heated catalyst, bit 2 evaporative system,
+ *   bit 3 secondary air, bit 4 A/C refrigerant, bit 5 oxygen sensor,
+ *   bit 6 oxygen sensor heater, bit 7 EGR/VVT
+ * 0xE5 = catalyst, EVAP, O2 sensor, O2 sensor heater, EGR/VVT: the monitors
+ * that have counters in Mode 09 InfoType 08, plus the heater of the O2 sensors.
+ */
+#define MODE_01_MONITORS        0xE5
+// Enabled this driving cycle (PID 41 byte C): all of them except the catalyst
+#define MODE_01_MONITORS_CYCLE  0xE4
+// Not complete this driving cycle (PID 41 byte D): EVAP and O2 sensor
+#define MODE_01_CYCLE_OPEN      0x24
+
 static bool mode_01_collecting = false;
 static uint8_t mode_01_ecm_msg[MODE_01_MSG_SIZE];  // Engine ECU (0x7E8)
 static uint8_t mode_01_tcm_msg[MODE_01_MSG_SIZE];  // Transmission ECU (0x7E9)
@@ -243,17 +258,16 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = MONITOR_STATUS;
             if(ecu.dtc == 1) can_MsgTx.buf[3] = 0x82;  // MIL ON (bit 7 set) if DTC present
                 else can_MsgTx.buf[3] = 0x00;          // MIL OFF if no DTC
-            can_MsgTx.buf[4] = 0x07;  // Tests available: Misfire, Fuel, Components
-            // Readiness status byte: bit=1 means NOT COMPLETE
-            // Per OBD-II standard: A monitor is "Ready" if it has completed AT LEAST ONCE
-            // IUMPR ratio is for EPA regulatory tracking, NOT readiness determination
-            // All monitors have >0 completions, so all are READY:
-            // Bit 0: Catalyst (0=READY, 131,070 completions)
-            // Bit 2: EVAP (0=READY, 1 completion - low ratio but HAS run!)
-            // Bit 5: O2 Sensor (0=READY, 6,670 completions)
-            // Bit 7: EGR (0=READY, 45,601 completions)
-            can_MsgTx.buf[5] = 0x00;  // All monitors ready (all bits = 0)
-            can_MsgTx.buf[6] = 0x00;
+            // Byte B: continuous monitors. Bits 0-2 = supported (misfire, fuel
+            // system, components), bits 4-6 = not complete. On a spark ignition
+            // engine these three always report complete, also after a clear.
+            can_MsgTx.buf[4] = 0x07;
+            // Byte C: non-continuous monitors SUPPORTED (1 = the car has it).
+            // Byte D: the same bits, 1 = NOT COMPLETE since the codes were cleared.
+            // Complete (0) until Mode 04 is run; after that every supported
+            // monitor is not complete until the board is powered off and on.
+            can_MsgTx.buf[5] = MODE_01_MONITORS;
+            can_MsgTx.buf[6] = ecu.cleared ? MODE_01_MONITORS : 0x00;
             mode_01_send(can_MsgTx);
             break;
 
@@ -468,7 +482,8 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = WARM_UPS;
-            can_MsgTx.buf[3] = 0xFF;  // From Mercedes
+            // From Mercedes: 255 (the counter stops there); 0 after Mode 04
+            can_MsgTx.buf[3] = ecu.cleared ? 0x00 : 0xFF;
             mode_01_send(can_MsgTx);
             break;
 
@@ -476,8 +491,9 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = DISTANCE_SINCE_CLR;
-            can_MsgTx.buf[3] = 0xFF;  // From Mercedes: 65535 km
-            can_MsgTx.buf[4] = 0xFF;
+            // From Mercedes: 65535 km (the counter stops there); 0 km after Mode 04
+            can_MsgTx.buf[3] = ecu.cleared ? 0x00 : 0xFF;
+            can_MsgTx.buf[4] = ecu.cleared ? 0x00 : 0xFF;
             mode_01_send(can_MsgTx);
             break;
 
@@ -542,10 +558,15 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x06;
             can_MsgTx.buf[2] = MONITOR_STATUS_CYC;
-            can_MsgTx.buf[3] = 0x00;  // From Mercedes
-            can_MsgTx.buf[4] = 0x05;
-            can_MsgTx.buf[5] = 0xE0;
-            can_MsgTx.buf[6] = 0x24;
+            // Monitor status THIS DRIVING CYCLE. Same bits as PID 01, but
+            // byte B bits 0-2 / byte C = monitor enabled this cycle and
+            // byte D = not complete this cycle. Only monitors PID 01 reports
+            // as supported can be enabled, only enabled ones can be open.
+            can_MsgTx.buf[3] = 0x00;
+            can_MsgTx.buf[4] = 0x05;  // Misfire and components enabled, both complete
+            can_MsgTx.buf[5] = MODE_01_MONITORS_CYCLE;
+            // After Mode 04 nothing has completed in this cycle yet
+            can_MsgTx.buf[6] = ecu.cleared ? MODE_01_MONITORS_CYCLE : MODE_01_CYCLE_OPEN;
             mode_01_send(can_MsgTx);
             break;
 
