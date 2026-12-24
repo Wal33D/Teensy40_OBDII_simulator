@@ -162,11 +162,35 @@ TEST(mode_01_unsupported_pids_in_a_batch_are_left_out) {
     CHECK_EQ(request(0x7DF, {0x01, 0x02, 0x0A}).frames.size(), 0);  // none supported: silence
 }
 
-TEST(mode_01_batched_bitmaps_are_answered_by_both_ecus) {
+// 7E9 does not announce PID 20 (bit 0 of the last byte of 41 00 18 00 00 00),
+// so it has no 01 20 or 01 40 bitmap to send. J1979: an ECU answers only the
+// PIDs it supports; an all-zero bitmap would announce a range with nothing in it.
+TEST(mode_01_transmission_is_silent_for_the_bitmaps_it_does_not_announce) {
+    std::vector<uint8_t> bitmap = request(0x7DF, {0x01, 0x00}).bytes(0x7E9);
+    CHECK_EQ(hex(bitmap), "41 00 18 00 00 00");
+    if (bitmap.size() != 6) return;
+    CHECK_EQ(bitmap[5] & 0x01, 0);  // PID 20 not supported
+
+    for (uint8_t pid : {0x20, 0x40}) {
+        Exchange all = request(0x7DF, {0x01, pid});
+        CHECK_EQ(all.replies.size(), 1);
+        CHECK_EQ(all.count(0x7E8), 1);
+        CHECK_EQ(all.payload(0x7E9), "(no reply)");
+        CHECK_EQ(request(0x7E1, {0x01, pid}).frames.size(), 0);
+    }
+    // The engine announces PID 20 and PID 40 and goes on answering them.
+    CHECK_EQ(request(0x7E0, {0x01, 0x20}).payload(0x7E8), "41 20 A0 07 F1 19");
+    CHECK_EQ(request(0x7E0, {0x01, 0x40}).payload(0x7E8), "41 40 FE D0 85 00");
+}
+
+// In a batch each ECU leaves out the PIDs it does not support: the engine
+// sends its three bitmaps, the transmission only the one it has (01 00).
+TEST(mode_01_batched_bitmaps_come_from_the_ecus_that_have_them) {
     Exchange x = request(0x7DF, {0x01, 0x00, 0x20, 0x40});
     CHECK_EQ(x.replies.size(), 2);
     CHECK_EQ(x.payload(0x7E8), "41 00 BF BF B8 93 20 A0 07 F1 19 40 FE D0 85 00");
-    CHECK_EQ(x.payload(0x7E9), "41 00 18 00 00 00 20 00 00 00 00 40 00 00 00 00");
+    CHECK_EQ(x.payload(0x7E9), "41 00 18 00 00 00");
+    CHECK_EQ(request(0x7DF, {0x01, 0x20, 0x40}).replies.size(), 1);  // engine only
 }
 
 TEST(mode_01_batch_with_long_engine_and_short_transmission_answer) {

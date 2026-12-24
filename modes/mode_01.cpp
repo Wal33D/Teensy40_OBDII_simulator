@@ -107,11 +107,16 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
     bool sendTransResponse = false;
 
     // Check which PIDs this ECU should respond to
-    if(can_MsgRx.buf[2] == PID_SUPPORTED || can_MsgRx.buf[2] == PID_20_SUPPORTED ||
-       can_MsgRx.buf[2] == PID_40_SUPPORTED) {
-        // All ECUs respond to supported PID requests
+    if(can_MsgRx.buf[2] == PID_SUPPORTED) {
+        // PID 00: every ECU answers with its bitmap of PIDs 01-20
         sendEngineResponse = true;
         sendTransResponse = true;
+    } else if(can_MsgRx.buf[2] == PID_20_SUPPORTED || can_MsgRx.buf[2] == PID_40_SUPPORTED) {
+        // Only the engine ECU announces PID 20 (and, in that bitmap, PID 40).
+        // The transmission ECU's PID 00 bitmap (18 00 00 00) does not, so it
+        // has no further bitmaps and stays silent (SAE J1979: an ECU answers
+        // only the PIDs it supports).
+        sendEngineResponse = true;
     } else if(can_MsgRx.buf[2] == CALCULATED_LOAD || can_MsgRx.buf[2] == ENGINE_COOLANT_TEMP) {
         // The two data PIDs the transmission ECU claims in its PID 00 bitmap
         // (0x18 = PIDs 04 and 05): both ECUs answer, with the same value
@@ -222,17 +227,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[6] = 0x19;
                 mode_01_send(can_MsgTx, ecu_sim);
             }
-            if(sendTransResponse) {
-                delay(5);
-                can_MsgTx.id = PID_REPLY_TRANS;
-                can_MsgTx.buf[0] = 0x06;
-                can_MsgTx.buf[2] = PID_20_SUPPORTED;
-                can_MsgTx.buf[3] = 0x00;  // Trans doesn't support these
-                can_MsgTx.buf[4] = 0x00;
-                can_MsgTx.buf[5] = 0x00;
-                can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx, ecu_sim);
-            }
+            // No answer from the transmission ECU: its PID 00 bitmap ends at PID 1F
             break;
 
         case PID_40_SUPPORTED:  // 0x40 - PIDs 41-60
@@ -246,17 +241,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[6] = 0x00;
                 mode_01_send(can_MsgTx, ecu_sim);
             }
-            if(sendTransResponse) {
-                delay(5);
-                can_MsgTx.id = PID_REPLY_TRANS;
-                can_MsgTx.buf[0] = 0x06;
-                can_MsgTx.buf[2] = PID_40_SUPPORTED;
-                can_MsgTx.buf[3] = 0x00;  // Trans doesn't support these
-                can_MsgTx.buf[4] = 0x00;
-                can_MsgTx.buf[5] = 0x00;
-                can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx, ecu_sim);
-            }
+            // No answer from the transmission ECU: its PID 00 bitmap ends at PID 1F
             break;
 
         case MONITOR_STATUS:  // 0x01

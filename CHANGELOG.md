@@ -8,7 +8,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Mode 04** also resets readiness (PID 01, 41), warm-ups (PID 30), distance since clear (PID 31) and the Mode 06 results until the board is powered off and on
 - **Mode 07** (pending DTCs), **Mode 0A** (permanent DTCs, kept through Mode 04) and **Mode 06** (monitor test results, six monitor IDs) added
 - **Physical addressing**: a request on 7E0, 7E1 or 7E3 is answered only by that ECU; a service it does not have gets `7F <service> 11`
-- **Transmission ECU** (7E9) answers the PIDs its bitmap claims (04, 05); freeze frame PID 14 is one voltage byte + `FF`
+- **Transmission ECU** (7E9) answers the PIDs its bitmap claims (04, 05) and no longer answers `01 20` and `01 40`, which that bitmap does not announce; freeze frame PID 14 is one voltage byte + `FF`
 - **Driving simulation**: speed stops at 0 while braking (it wrapped to 254/255 km/h)
 - **ISO-TP**: one transfer per ECU, so the three ECUs start their multi-frame answers together; flow control "wait" and "overflow" handled
 - **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)

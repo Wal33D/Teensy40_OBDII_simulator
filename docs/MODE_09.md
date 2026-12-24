@@ -792,7 +792,7 @@ Scan tools can also query specific ECUs using **physical addresses**. Only the E
 | Request to | Services | Anything else |
 |------------|----------|---------------|
 | `0x7E0` engine | 01, 02, 03, 04, 06, 07, 09, 0A | `7F <service> 11` from 7E8 |
-| `0x7E1` transmission | 01 (PIDs 00, 04, 05, 20, 40), 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7E9 |
+| `0x7E1` transmission | 01 (PIDs 00, 04, 05), 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7E9 |
 | `0x7E3` fuel pump | 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7EB |
 
 A PID or InfoType the addressed ECU does not have gets no answer, as on `0x7DF`.

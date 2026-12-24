@@ -455,8 +455,8 @@ The simulator accurately reproduces multi-ECU behavior found in real vehicles:
    - Responds to all PID support queries
 
 2. **Transmission ECU (0x7E9)**: Limited PID support
-   - Only responds to PID support queries (0x00, 0x20, 0x40)
-   - Returns zeros for unsupported PIDs
+   - Answers PID 0x00 with the bitmap `18 00 00 00` and the two PIDs it names (0x04, 0x05)
+   - Stays silent for every other PID, including 0x20 and 0x40: its bitmap does not announce PID 0x20
    - Simulates realistic scan tool detection behavior
 
 ### Response Timing
@@ -721,8 +721,9 @@ Response: 7E8: [22 at 00 00 00 00 00 00]    Consecutive frame 2
 
 - A PID the ECU does not support is left out of the answer.
 - An ECU that supports none of the requested PIDs sends nothing.
-- `01 00 20 40` in one request is answered by both the engine (0x7E8) and the
-  transmission (0x7E9), each with its three bitmaps in one 16-byte message.
+- `01 00 20 40` in one request is answered by the engine (0x7E8) with its three
+  bitmaps in one 16-byte message and by the transmission (0x7E9) with the one
+  bitmap it has (`41 00 18 00 00 00`).
 
 ## Integration with Other Modes
 
