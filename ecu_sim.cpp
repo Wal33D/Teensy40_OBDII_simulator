@@ -23,6 +23,9 @@ Bounce pushbuttonSW2 = Bounce(SW2, 10);
 FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;  // can1 port 
 extern uint16_t flash_led_tick;
 
+// Reply ids of the simulated ECUs, in the order of isotp_tx[]
+static const uint16_t ecu_reply_ids[ECU_COUNT] = { PID_REPLY_ENGINE, PID_REPLY_TRANS, PID_REPLY_CHASSIS };
+
 // Reply id of the ECU the current request is addressed to:
 // 0 = all of them (functional request on 0x7DF), else 0x7E8, 0x7E9 or 0x7EB
 static uint16_t request_target = 0;
@@ -53,6 +56,11 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   can1.setMBFilter(ACCEPT_ALL);
   can1.distribute();
   can1.mailboxStatus();
+
+  // No multi-frame answer in progress
+  for (uint8_t i = 0; i < ECU_COUNT; i++) {
+    isotp_tx[i].state = ISOTP_IDLE;
+  }
 
   ecu.dtc = 0;  // No emissions DTCs stored
   ecu.permanent_dtc = 0;  // No permanent DTCs either (nothing is kept over a power cycle)
@@ -150,11 +158,11 @@ uint8_t ecu_simClass::update(void)
      Serial.print(can_MsgRx.buf[7]);Serial.println(" ");
      
      // Handle ISO-TP Flow Control frames from tester
-     // Tester sends flow control on 0x7E0 (ECM), 0x7E1 (TCM), 0x7E3 (FPCM)
+     // Tester sends flow control on 0x7E0 (ECM), 0x7E1 (TCM), 0x7E3 (FPCM);
+     // each one paces the answer of the ECU it is sent to
      if ((can_MsgRx.id >= 0x7E0 && can_MsgRx.id <= 0x7E7) &&
          (can_MsgRx.buf[0] & 0xF0) == ISO_TP_FLOW_CONTROL) {
-         // Flow control received - pass to ISO-TP handler
-         isotp_handle_flow_control(can_MsgRx.buf);
+         isotp_handle_flow_control(can_MsgRx.id, can_MsgRx.buf);
          return 0;  // Flow control processed
      }
 
@@ -206,6 +214,15 @@ uint8_t ecu_simClass::update(void)
         // send_response() drop those of ECUs that were not asked.
         request_target = (can_MsgRx.id == PID_REQUEST) ? 0 : can_MsgRx.id + 8;
 
+        // A new request ends what the ECUs it is sent to were still sending:
+        // the tester has moved on, and no frame of an old answer may turn
+        // up in the middle of the new exchange.
+        for (uint8_t i = 0; i < ECU_COUNT; i++) {
+            if (addressed(ecu_reply_ids[i])) {
+                isotp_tx[i].state = ISOTP_IDLE;
+            }
+        }
+
         // Dispatch to registered mode handlers. A physical request for a
         // service the addressed ECU does not have is not dispatched at all
         // (a Mode 04 sent to the transmission ECU must not clear the
@@ -231,9 +248,7 @@ uint8_t ecu_simClass::update(void)
 }
      
 freeze_frame_t freeze_frame[2];  // Global freeze frame storage
-isotp_transfer_t isotp_tx;        // Global ISO-TP transmit context
-pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];  // Queue for multi-ECU responses
-uint8_t pending_transfer_count = 0;
+isotp_transfer_t isotp_tx[ECU_COUNT];  // ISO-TP transmit context of each ECU
 ecu_simClass ecu_sim;
 
 // True when the ECU that answers on reply_id is addressed by the current request
@@ -250,7 +265,7 @@ void ecu_simClass::send_frame(const CAN_message_t& frame) {
 
 // Send one complete response message from one ECU, if that ECU was asked
 void ecu_simClass::send_response(const uint8_t* data, uint16_t len, uint16_t can_id) {
-    if (len == 0 || len > sizeof(isotp_tx.data) || !addressed(can_id)) {
+    if (len == 0 || len > sizeof(isotp_tx[0].data) || !addressed(can_id)) {
         return;
     }
 
@@ -263,12 +278,8 @@ void ecu_simClass::send_response(const uint8_t* data, uint16_t len, uint16_t can
             frame.buf[i+1] = (i < len) ? data[i] : 0x00;  // Data, then padding
         }
         can1.write(frame);
-    } else if (isotp_tx.state == ISOTP_IDLE && pending_transfer_count == 0) {
-        isotp_init_transfer((uint8_t*)data, len, can_id, data[0] - 0x40, data[1]);
-        isotp_send_first_frame();
     } else {
-        // Another multi-frame answer is on its way: send this one after it
-        isotp_queue_transfer((uint8_t*)data, len, can_id, data[0] - 0x40, data[1]);
+        isotp_start(data, len, can_id);
     }
 }
 
@@ -290,73 +301,98 @@ void ecu_simClass::send_dtc_report(uint8_t response_id, bool stored) {
     send_response(report, 6, PID_REPLY_ENGINE);
 }
 
-// ISO-TP Implementation Functions
-void ecu_simClass::isotp_init_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid) {
-    isotp_tx.state = ISOTP_IDLE;
-    isotp_tx.total_len = len;
-    isotp_tx.offset = 0;
-    isotp_tx.seq_num = 1;
-    isotp_tx.block_size = 0;
-    isotp_tx.blocks_sent = 0;
-    isotp_tx.st_min = 0;
-    isotp_tx.response_id = can_id;
-    isotp_tx.mode = mode;
-    isotp_tx.pid = pid;
-    memcpy(isotp_tx.data, data, len);
+// ISO-TP Implementation Functions (sender side of ISO 15765-2)
+
+// The transfer context of the ECU that answers on reply_id
+isotp_transfer_t* ecu_simClass::isotp_context(uint16_t reply_id) {
+    for (uint8_t i = 0; i < ECU_COUNT; i++) {
+        if (ecu_reply_ids[i] == reply_id) {
+            return &isotp_tx[i];
+        }
+    }
+    return NULL;  // Not one of the simulated ECUs
 }
 
-void ecu_simClass::isotp_send_first_frame(void) {
-    CAN_message_t msg;
-    msg.id = isotp_tx.response_id;
-    msg.len = 8;
-    msg.buf[0] = 0x10 | ((isotp_tx.total_len >> 8) & 0x0F);  // First frame with length high nibble
-    msg.buf[1] = isotp_tx.total_len & 0xFF;                  // Length low byte
-
-    // Copy first 6 bytes of data
-    for(int i = 0; i < 6 && i < isotp_tx.total_len; i++) {
-        msg.buf[i+2] = isotp_tx.data[i];
+// Start a multi-frame answer of one ECU: first frame out, then wait for flow control
+void ecu_simClass::isotp_start(const uint8_t* data, uint16_t len, uint16_t reply_id) {
+    isotp_transfer_t* tx = isotp_context(reply_id);
+    if (tx == NULL || len < 8 || len > sizeof(tx->data)) {
+        return;
     }
 
-    isotp_tx.offset = 6;  // We've sent 6 bytes
-    isotp_tx.state = ISOTP_WAIT_FC;  // Wait for flow control
-    isotp_tx.fc_wait_start = millis();
+    tx->total_len = len;
+    tx->seq_num = 1;
+    tx->block_size = 0;
+    tx->blocks_sent = 0;
+    tx->st_min = 0;
+    tx->response_id = reply_id;
+    memcpy(tx->data, data, len);
+
+    CAN_message_t msg;
+    msg.id = reply_id;
+    msg.len = 8;
+    msg.buf[0] = 0x10 | ((len >> 8) & 0x0F);  // First frame with length high nibble
+    msg.buf[1] = len & 0xFF;                  // Length low byte
+
+    // Copy first 6 bytes of data
+    for(int i = 0; i < 6; i++) {
+        msg.buf[i+2] = tx->data[i];
+    }
+
+    tx->offset = 6;  // We've sent 6 bytes
+    tx->state = ISOTP_WAIT_FC;  // Wait for flow control
+    tx->fc_wait_start = millis();
 
     can1.write(msg);
 }
 
-void ecu_simClass::isotp_handle_flow_control(uint8_t* data) {
-    if(isotp_tx.state != ISOTP_WAIT_FC && isotp_tx.state != ISOTP_WAIT_NEXT_FC) {
-        return;  // Not waiting for flow control
+// Flow control from the tester. request_id is the id it came in on:
+// 0x7E0 paces the ECM's answer, 0x7E1 the TCM's, 0x7E3 the FPCM's.
+void ecu_simClass::isotp_handle_flow_control(uint16_t request_id, const uint8_t* data) {
+    isotp_transfer_t* tx = isotp_context(request_id + 8);
+    if(tx == NULL || (tx->state != ISOTP_WAIT_FC && tx->state != ISOTP_WAIT_NEXT_FC)) {
+        return;  // No such ECU, or it is not waiting for flow control
     }
 
     uint8_t fs = data[0] & 0x0F;  // Flow Status
 
-    if(fs == 0) {  // Continue to send
-        isotp_tx.block_size = data[1];  // 0 means send all remaining
-        isotp_tx.st_min = data[2];      // Minimum separation time
-        isotp_tx.blocks_sent = 0;
-        isotp_tx.state = ISOTP_SENDING_CF;
-        isotp_tx.last_frame_time = millis();
-    } else if(fs == 1) {  // Wait
-        isotp_tx.state = ISOTP_WAIT_FC;  // Keep waiting
-    } else if(fs == 2) {  // Overflow/Abort
-        isotp_tx.state = ISOTP_ERROR;
+    if(fs == FC_CONTINUE) {  // Continue to send
+        tx->block_size = data[1];  // 0 means send all remaining
+        tx->st_min = data[2];      // Minimum separation time
+        tx->blocks_sent = 0;
+        tx->state = ISOTP_SENDING_CF;
+        tx->last_frame_time = millis();
+    } else if(fs == FC_WAIT) {  // Wait
+        // Keep waiting, and the timeout starts again with every wait frame
+        tx->fc_wait_start = millis();
+    } else {
+        // Overflow (2): the tester cannot take the message. The answer is
+        // dropped and the ECU is ready for the next request. The reserved
+        // flow status values (3-F) end the transfer the same way.
+        tx->state = ISOTP_IDLE;
     }
 }
 
-void ecu_simClass::isotp_send_consecutive_frame(void) {
-    if(isotp_tx.state != ISOTP_SENDING_CF || isotp_tx.offset >= isotp_tx.total_len) {
+void ecu_simClass::isotp_send_consecutive_frame(isotp_transfer_t& tx) {
+    if(tx.state != ISOTP_SENDING_CF || tx.offset >= tx.total_len) {
         return;
     }
 
     // Check timing requirement
     uint32_t now = millis();
-    uint32_t elapsed = now - isotp_tx.last_frame_time;
+    uint32_t elapsed = now - tx.last_frame_time;
 
     // STmin handling: 0x00-0x7F = 0-127ms, 0xF1-0xF9 = 100-900us (we'll treat as 1-9ms)
-    uint32_t required_delay = isotp_tx.st_min;
-    if(isotp_tx.st_min >= 0xF1 && isotp_tx.st_min <= 0xF9) {
-        required_delay = (isotp_tx.st_min - 0xF0);  // 1-9ms for simplicity
+    uint32_t required_delay = tx.st_min;
+    if(tx.st_min >= 0xF1 && tx.st_min <= 0xF9) {
+        required_delay = (tx.st_min - 0xF0);  // 1-9ms for simplicity
+    }
+    // Never less than 1 ms between the consecutive frames of one ECU, also
+    // when the tester allows STmin = 0: three ECUs sending as fast as the
+    // main loop runs would hand the CAN controller frames faster than the
+    // bus can take them. Sending slower than STmin is allowed.
+    if(required_delay < 1) {
+        required_delay = 1;
     }
 
     if(elapsed < required_delay) {
@@ -364,87 +400,51 @@ void ecu_simClass::isotp_send_consecutive_frame(void) {
     }
 
     CAN_message_t msg;
-    msg.id = isotp_tx.response_id;
+    msg.id = tx.response_id;
     msg.len = 8;
-    msg.buf[0] = 0x20 | (isotp_tx.seq_num & 0x0F);  // Consecutive frame
+    msg.buf[0] = 0x20 | (tx.seq_num & 0x0F);  // Consecutive frame
 
     // Copy up to 7 bytes of data
-    int bytes_to_copy = min(7, isotp_tx.total_len - isotp_tx.offset);
+    int bytes_to_copy = min(7, tx.total_len - tx.offset);
     for(int i = 0; i < 7; i++) {
         if(i < bytes_to_copy) {
-            msg.buf[i+1] = isotp_tx.data[isotp_tx.offset + i];
+            msg.buf[i+1] = tx.data[tx.offset + i];
         } else {
             msg.buf[i+1] = 0x00;  // Padding
         }
     }
 
-    isotp_tx.offset += bytes_to_copy;
-    isotp_tx.seq_num = (isotp_tx.seq_num + 1) & 0x0F;
-    isotp_tx.blocks_sent++;
-    isotp_tx.last_frame_time = now;
+    tx.offset += bytes_to_copy;
+    tx.seq_num = (tx.seq_num + 1) & 0x0F;
+    tx.blocks_sent++;
+    tx.last_frame_time = now;
 
     can1.write(msg);
 
     // Check if we've sent all data
-    if(isotp_tx.offset >= isotp_tx.total_len) {
-        isotp_tx.state = ISOTP_IDLE;  // Transfer complete
+    if(tx.offset >= tx.total_len) {
+        tx.state = ISOTP_IDLE;  // Transfer complete
     }
     // Check if we need to wait for next flow control
-    else if(isotp_tx.block_size > 0 && isotp_tx.blocks_sent >= isotp_tx.block_size) {
-        isotp_tx.state = ISOTP_WAIT_NEXT_FC;
-        isotp_tx.fc_wait_start = now;
+    else if(tx.block_size > 0 && tx.blocks_sent >= tx.block_size) {
+        tx.state = ISOTP_WAIT_NEXT_FC;
+        tx.fc_wait_start = now;
     }
-}
-
-// Queue a transfer to be sent later (for multi-ECU responses)
-bool ecu_simClass::isotp_queue_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid) {
-    // Find an empty slot in the queue
-    for(int i = 0; i < MAX_PENDING_TRANSFERS; i++) {
-        if(!pending_transfers[i].pending) {
-            // Copy data to queue
-            memcpy(pending_transfers[i].data, data, len);
-            pending_transfers[i].len = len;
-            pending_transfers[i].can_id = can_id;
-            pending_transfers[i].mode = mode;
-            pending_transfers[i].pid = pid;
-            pending_transfers[i].pending = true;
-            pending_transfer_count++;
-            return true;
-        }
-    }
-    return false;  // Queue full
 }
 
 void ecu_simClass::isotp_process_transfers(void) {
-    // Timeout check for flow control
-    if((isotp_tx.state == ISOTP_WAIT_FC || isotp_tx.state == ISOTP_WAIT_NEXT_FC) &&
-       (millis() - isotp_tx.fc_wait_start) > 1000) {  // 1 second timeout
-        isotp_tx.state = ISOTP_IDLE;  // Abort transfer
-    }
+    for (uint8_t i = 0; i < ECU_COUNT; i++) {
+        isotp_transfer_t& tx = isotp_tx[i];
 
-    // Continue sending consecutive frames if in progress
-    if(isotp_tx.state == ISOTP_SENDING_CF) {
-        isotp_send_consecutive_frame();
-    }
+        // Timeout check for flow control: the tester stayed silent, drop the answer
+        if((tx.state == ISOTP_WAIT_FC || tx.state == ISOTP_WAIT_NEXT_FC) &&
+           (millis() - tx.fc_wait_start) > ISO_TP_FC_TIMEOUT) {
+            tx.state = ISOTP_IDLE;
+        }
 
-    // Check if current transfer is complete and we have pending transfers
-    if(isotp_tx.state == ISOTP_IDLE && pending_transfer_count > 0) {
-        // Start next pending transfer
-        for(int i = 0; i < MAX_PENDING_TRANSFERS; i++) {
-            if(pending_transfers[i].pending) {
-                // Found a pending transfer - start it
-                isotp_init_transfer(pending_transfers[i].data,
-                                  pending_transfers[i].len,
-                                  pending_transfers[i].can_id,
-                                  pending_transfers[i].mode,
-                                  pending_transfers[i].pid);
-                isotp_send_first_frame();
-
-                // Mark this transfer as started
-                pending_transfers[i].pending = false;
-                pending_transfer_count--;
-                break;  // Only start one at a time
-            }
+        // Continue sending consecutive frames if in progress
+        if(tx.state == ISOTP_SENDING_CF) {
+            isotp_send_consecutive_frame(tx);
         }
     }
 }

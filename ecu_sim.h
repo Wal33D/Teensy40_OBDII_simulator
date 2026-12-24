@@ -222,13 +222,13 @@ typedef enum {
     ISOTP_IDLE,           // No transfer in progress
     ISOTP_WAIT_FC,        // Waiting for flow control after sending first frame
     ISOTP_SENDING_CF,     // Sending consecutive frames
-    ISOTP_WAIT_NEXT_FC,   // Waiting for next flow control (block size reached)
-    ISOTP_ERROR           // Transfer error/abort
+    ISOTP_WAIT_NEXT_FC    // Waiting for next flow control (block size reached)
 } isotp_state_t;
 
 /*
  * ISO-TP Transfer Context
- * Maintains state for ongoing multi-frame transfers
+ * State of one ECU's multi-frame answer. Each simulated ECU has its own, so
+ * the three send at the same time, each paced by its own flow control.
  */
 typedef struct {
     isotp_state_t state;          // Current transfer state
@@ -242,9 +242,12 @@ typedef struct {
     uint32_t last_frame_time;     // Timestamp of last frame sent
     uint32_t fc_wait_start;       // When we started waiting for FC
     uint16_t response_id;         // CAN ID to use for responses
-    uint8_t mode;                 // OBD mode being serviced
-    uint8_t pid;                  // PID being serviced
 } isotp_transfer_t;
+
+// The simulated ECUs: ECM (0x7E8), TCM (0x7E9), FPCM (0x7EB)
+#define ECU_COUNT           3
+// How long an ECU waits for a flow control frame before it drops its answer
+#define ISO_TP_FC_TIMEOUT   1000        // ms
 
 /*
  * ECU Data Structure
@@ -283,21 +286,7 @@ typedef struct{
 
 extern ecu_t ecu;
 extern freeze_frame_t freeze_frame[2];  // Support 2 freeze frames
-extern isotp_transfer_t isotp_tx;        // ISO-TP transmit context
-
-// Queue for pending multi-ECU responses
-#define MAX_PENDING_TRANSFERS 3
-typedef struct {
-    uint8_t data[256];
-    uint16_t len;
-    uint16_t can_id;
-    uint8_t mode;
-    uint8_t pid;
-    bool pending;
-} pending_transfer_t;
-
-extern pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];
-extern uint8_t pending_transfer_count;
+extern isotp_transfer_t isotp_tx[ECU_COUNT];  // ISO-TP transmit context of each ECU
 
 struct CAN_message_t;  // One CAN frame, defined in FlexCAN_T4.h
 
@@ -310,12 +299,18 @@ class ecu_simClass
   uint8_t init(uint32_t baud);
   uint8_t update(void);
   void update_pots(void);
-  void isotp_init_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
-  void isotp_send_first_frame(void);
-  void isotp_handle_flow_control(uint8_t* data);
-  void isotp_send_consecutive_frame(void);
+
+  // ISO-TP sender (ISO 15765-2), one transfer per ECU at a time.
+  // The transfer context of the ECU that answers on reply_id (NULL: no such ECU)
+  isotp_transfer_t* isotp_context(uint16_t reply_id);
+  // Start a multi-frame answer of one ECU: send the first frame, then wait for
+  // flow control. Replaces an answer of that ECU that was not finished.
+  void isotp_start(const uint8_t* data, uint16_t len, uint16_t reply_id);
+  // Flow control frame from the tester, received on an ECU's request id
+  void isotp_handle_flow_control(uint16_t request_id, const uint8_t* data);
+  void isotp_send_consecutive_frame(isotp_transfer_t& tx);
+  // Called from update(): timeouts and consecutive frames of all ECUs
   void isotp_process_transfers(void);
-  bool isotp_queue_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
 
   // Addressing (ISO 15765-4). A functional request (0x7DF) addresses every
   // ECU, a physical request (0x7E0, 0x7E1, 0x7E3) only the ECU that answers

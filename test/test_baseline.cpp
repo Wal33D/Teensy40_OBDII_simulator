@@ -68,7 +68,7 @@ TEST(multi_frame_reply_waits_for_flow_control) {
     CHECK_EQ(fake::bus.from_ecu.size(), 1);
 
     advance(600);  // past the 1 s flow control timeout: transfer dropped
-    CHECK_EQ((int)isotp_tx.state, (int)ISOTP_IDLE);
+    CHECK_EQ((int)isotp_tx[0].state, (int)ISOTP_IDLE);
     CHECK_EQ(fake::bus.from_ecu.size(), 1);
 }
 

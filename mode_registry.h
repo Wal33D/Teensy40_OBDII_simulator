@@ -21,7 +21,7 @@
 // Forward declarations
 extern ecu_t ecu;
 extern freeze_frame_t freeze_frame[2];
-extern isotp_transfer_t isotp_tx;
+extern isotp_transfer_t isotp_tx[ECU_COUNT];
 
 /*
  * Mode Handler Function Signature
