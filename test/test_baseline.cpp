@@ -31,19 +31,25 @@ TEST(mode_01_rpm_is_one_single_frame_from_the_engine) {
     CHECK_EQ(hex(reply), "41 0C");
 }
 
-TEST(mode_01_supported_pids_answered_by_engine_and_transmission) {
-    Exchange x = request(0x7DF, {0x01, 0x20});
-    CHECK_EQ(x.replies.size(), 2);
-    CHECK_EQ(x.payload(0x7E8), "41 20 A0 07 F1 19");
-    CHECK_EQ(x.payload(0x7E9), "41 20 00 00 00 00");
+// 01 00 comes from both ECUs. 01 20 comes from the engine alone: the
+// transmission's 01 00 bitmap does not announce PID 20.
+TEST(mode_01_supported_pids_answered_by_the_ecus_that_announce_them) {
+    Exchange first = request(0x7DF, {0x01, 0x00});
+    CHECK_EQ(first.replies.size(), 2);
+    CHECK_EQ(first.payload(0x7E8), "41 00 BF BF B8 93");
+    CHECK_EQ(first.payload(0x7E9), "41 00 18 00 00 00");
+
+    Exchange next = request(0x7DF, {0x01, 0x20});
+    CHECK_EQ(next.replies.size(), 1);
+    CHECK_EQ(next.payload(0x7E8), "41 20 A0 07 F1 19");
 }
 
 TEST(mode_09_supported_infotypes_from_three_ecus) {
     Exchange x = request(0x7DF, {0x09, 0x00});
     CHECK_EQ(x.replies.size(), 3);
     CHECK_EQ(x.payload(0x7E8), "49 00 55 40 10 00");
-    CHECK_EQ(x.payload(0x7E9), "49 00 54 40 00 00");
-    CHECK_EQ(x.payload(0x7EB), "49 00 54 40 00 00");
+    CHECK_EQ(x.payload(0x7E9), "49 00 14 40 00 00");
+    CHECK_EQ(x.payload(0x7EB), "49 00 14 40 00 00");
 }
 
 // The VIN text itself is deliberately not checked here: only the framing.

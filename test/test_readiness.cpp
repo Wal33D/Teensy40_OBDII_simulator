@@ -13,7 +13,7 @@
 
 namespace {
 
-const uint8_t CATALYST = 0x01, EVAP = 0x04, O2_SENSOR = 0x20,
+const uint8_t CATALYST = 0x01, EVAP = 0x04, SECONDARY_AIR = 0x08, O2_SENSOR = 0x20,
               O2_HEATER = 0x40, EGR = 0x80;
 
 std::vector<uint8_t> engine(std::initializer_list<uint8_t> payload) {
@@ -38,15 +38,13 @@ TEST(readiness_01_01_supports_the_monitors_the_other_answers_report) {
     uint8_t supported = status[4];
 
     // 09 08: a monitor that has completions or conditions counted exists.
-    // The secondary air pair (counters 12 and 13: 45,568 completions over 0
-    // conditions) is left out: 01 01 reports no secondary air monitor, and how
-    // that part of the 09 08 capture is to be read is still open (obs-apb).
     std::vector<uint8_t> counters = engine({0x09, 0x08});
     CHECK_EQ(counters.size(), 43);
     struct { const char* name; uint8_t bit; int first, last; } monitors[] = {
         {"catalyst", CATALYST, 2, 5},            // CATCOMP1 .. CATCOND2
         {"O2 sensor", O2_SENSOR, 6, 9},          // O2SCOMP1 .. O2SCOND2
         {"EGR/VVT", EGR, 10, 11},                // EGRCOMP, EGRCOND
+        {"secondary air", SECONDARY_AIR, 12, 13},  // AIRCOMP, AIRCOND
         {"EVAP", EVAP, 14, 15},                  // EVAPCOMP, EVAPCOND
         {"secondary O2 sensor", O2_SENSOR, 16, 19},
     };
@@ -65,6 +63,27 @@ TEST(readiness_01_01_supports_the_monitors_the_other_answers_report) {
     // The engine has heated O2 sensors (01 13) and no heated catalyst, A/C
     // refrigerant or secondary air monitor.
     CHECK_EQ((int)supported, CATALYST | EVAP | O2_SENSOR | O2_HEATER | EGR);
+}
+
+// The simulated engine has no secondary air system: 01 01 and 01 41 do not
+// name the monitor, service 06 has no secondary air results (monitor ID 71),
+// and in 09 08 its pair of counters (AIRCOMP, AIRCOND) is 0 over 0, the value
+// for a monitor the vehicle does not have.
+TEST(readiness_no_secondary_air_monitor_in_any_answer) {
+    CHECK_EQ(engine({0x01, 0x01}).at(4) & SECONDARY_AIR, 0);
+    CHECK_EQ(engine({0x01, 0x41}).at(4) & SECONDARY_AIR, 0);
+    CHECK_EQ(request(0x7DF, {0x06, 0x71}).frames.size(), 0);
+
+    std::vector<uint8_t> counters = engine({0x09, 0x08});
+    CHECK_EQ(counters.size(), 43);
+    CHECK_EQ(iumpr(counters, 12), 0);  // AIRCOMP
+    CHECK_EQ(iumpr(counters, 13), 0);  // AIRCOND
+
+    // The neighbours stay as they were: EGR/VVT before, EVAP after.
+    CHECK_EQ(iumpr(counters, 10), 0xB221);
+    CHECK_EQ(iumpr(counters, 11), 0x0C10);
+    CHECK_EQ(iumpr(counters, 14), 0x0001);
+    CHECK_EQ(iumpr(counters, 15), 0xB703);
 }
 
 TEST(readiness_01_41_names_only_monitors_that_01_01_supports) {

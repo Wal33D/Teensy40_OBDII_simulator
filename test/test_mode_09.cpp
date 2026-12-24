@@ -45,14 +45,14 @@ TEST(mode_09_iumpr_starts_with_the_item_count_then_20_counters) {
     CHECK_EQ(x.payload(0x7E8),
              "49 08 14"
              " 14 10 B2 2E FF FF 14 10 FF FF 67 10 FF FF 14 10 00 00 00 00"
-             " B2 21 0C 10 B2 00 00 00 00 01 B7 03 1A 0E 14 10 00 00 00 00");
+             " B2 21 0C 10 00 00 00 00 00 01 B7 03 1A 0E 14 10 00 00 00 00");
     CHECK_EQ(reply.size(), 43);
 
     // On the bus: first frame with length 0x2B, then six consecutive frames.
     const char* on_the_bus[] = {
         "7E8 10 2B 49 08 14 14 10 B2", "7E8 21 2E FF FF 14 10 FF FF",
         "7E8 22 67 10 FF FF 14 10 00", "7E8 23 00 00 00 B2 21 0C 10",
-        "7E8 24 B2 00 00 00 00 01 B7", "7E8 25 03 1A 0E 14 10 00 00",
+        "7E8 24 00 00 00 00 00 01 B7", "7E8 25 03 1A 0E 14 10 00 00",
         "7E8 26 00 00 00 00 00 00 00",
     };
     CHECK_EQ(x.frames.size(), 7);
@@ -110,4 +110,54 @@ TEST(mode_09_ecu_names_are_20_bytes_each) {
     CHECK_EQ(request(0x7E1, {0x09, 0x0A}).payload(0x7E9), all.payload(0x7E9));
     sim_reset();
     CHECK_EQ(request(0x7E3, {0x09, 0x0A}).payload(0x7EB), all.payload(0x7EB));
+}
+
+// A scanner asks an ECU only for the InfoTypes its 09 00 bitmap announces, so
+// for each of the three ECUs the bitmap and the answers have to agree.
+// InfoType 02 (VIN) is reported by one ECU of the vehicle only, the ECM: the
+// TCM and the FPCM neither announce it nor answer it, on 7DF or on their own id.
+TEST(mode_09_each_ecu_answers_the_infotypes_its_bitmap_announces) {
+    struct { uint32_t request_id, reply_id; const char* bitmap; } ecus[] = {
+        {0x7E0, 0x7E8, "49 00 55 40 10 00"},  // 02 04 06 08 0A 14
+        {0x7E1, 0x7E9, "49 00 14 40 00 00"},  // 04 06 0A
+        {0x7E3, 0x7EB, "49 00 14 40 00 00"},  // 04 06 0A
+    };
+    for (const auto& ecu_under_test : ecus) {
+        sim_reset();
+        Exchange supported = request(ecu_under_test.request_id, {0x09, 0x00});
+        CHECK_EQ(supported.payload(ecu_under_test.reply_id), ecu_under_test.bitmap);
+        std::vector<uint8_t> bitmap = supported.bytes(ecu_under_test.reply_id);
+        if (bitmap.size() != 6) continue;
+
+        for (int infotype = 0x01; infotype <= 0x20; infotype++) {
+            bool claimed = bitmap[2 + (infotype - 1) / 8] & (0x80 >> ((infotype - 1) % 8));
+            sim_reset();
+            Exchange x = request(ecu_under_test.request_id, {0x09, (uint8_t)infotype});
+            std::vector<uint8_t> reply = x.bytes(ecu_under_test.reply_id);
+            bool answered = reply.size() >= 2 && reply[0] == 0x49 && reply[1] == infotype;
+            if (claimed != answered) {
+                test_fail(__FILE__, __LINE__,
+                          hex({(uint8_t)(ecu_under_test.reply_id >> 8),
+                               (uint8_t)ecu_under_test.reply_id}) +
+                          ": InfoType " + hex({(uint8_t)infotype}) +
+                          (claimed ? " is in the bitmap but not answered"
+                                   : " is answered but not in the bitmap"));
+            }
+        }
+    }
+
+    // On 7DF the three bitmaps are the same as on the ECUs' own ids, and the
+    // VIN comes once, from 7E8.
+    sim_reset();
+    Exchange all = request(0x7DF, {0x09, 0x00});
+    CHECK_EQ(all.replies.size(), 3);
+    for (const auto& ecu_under_test : ecus)
+        CHECK_EQ(all.payload(ecu_under_test.reply_id), ecu_under_test.bitmap);
+
+    sim_reset();
+    Exchange vin = request(0x7DF, {0x09, 0x02});
+    CHECK_EQ(vin.replies.size(), 1);
+    CHECK_EQ(vin.bytes(0x7E8).size(), 20);
+    CHECK_EQ(request(0x7E1, {0x09, 0x02}).frames.size(), 0);
+    CHECK_EQ(request(0x7E3, {0x09, 0x02}).frames.size(), 0);
 }

@@ -199,8 +199,9 @@ can_MsgTx.buf[5] = 0x10;  // Bit 4 set (0x14)
                           // Full support: 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
 
 // Transmission ECU (0x7E9)
-can_MsgTx.buf[3] = 0x14;  // Different supported PIDs
-                          // Supports: 0x02, 0x04
+can_MsgTx.buf[3] = 0x14;  // Bits: 00010100
+                          // Supports: 0x04, 0x06 (no 0x02: only the ECM reports the VIN)
+can_MsgTx.buf[4] = 0x40;  // 0x0A
 ```
 
 **Bitmap Decoding:**
@@ -488,8 +489,8 @@ counters each monitor has a pair:
 10  O2SCOND2    00 00        0
 11  EGRCOMP     B2 21   45,601   EGR/VVT completions
 12  EGRCOND     0C 10    3,088   EGR/VVT conditions
-13  AIRCOMP     B2 00   45,568   Secondary air completions
-14  AIRCOND     00 00        0   Secondary air conditions
+13  AIRCOMP     00 00        0   Secondary air (not equipped: no such monitor in Mode 01 PID 01)
+14  AIRCOND     00 00        0
 15  EVAPCOMP    00 01        1   EVAP completions
 16  EVAPCOND    B7 03   46,851   EVAP conditions
 17  SO2SCOMP1   1A 0E    6,670   Secondary O2 sensor bank 1 completions
@@ -530,7 +531,7 @@ Flow Control: 7E0: 30 00 0A 00 00 00 00 00
 Frame 2 (CF): 7E8: 21 2E FF FF 14 10 FF FF  # CF #1
 Frame 3 (CF): 7E8: 22 67 10 FF FF 14 10 00  # CF #2
 Frame 4 (CF): 7E8: 23 00 00 00 B2 21 0C 10  # CF #3
-Frame 5 (CF): 7E8: 24 B2 00 00 00 00 01 B7  # CF #4
+Frame 5 (CF): 7E8: 24 00 00 00 00 00 01 B7  # CF #4
 Frame 6 (CF): 7E8: 25 03 1A 0E 14 10 00 00  # CF #5
 Frame 7 (CF): 7E8: 26 00 00 00 00 00 00 00  # CF #6 (2 data bytes, then padding)
 ```
@@ -738,9 +739,9 @@ When a diagnostic tester sends a **functional (broadcast) request** to address `
 ```
 7E8: 06 49 00 55 40 10 00 00    # Engine ECU: Supports 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
      (5ms delay)
-7E9: 06 49 00 54 40 00 00 00    # Transmission ECU: Supports 0x02, 0x04, 0x06, 0x0A
+7E9: 06 49 00 14 40 00 00 00    # Transmission ECU: Supports 0x04, 0x06, 0x0A
      (5ms delay)
-7EB: 06 49 00 54 40 00 00 00    # Fuel pump ECU: Supports 0x02, 0x04, 0x06, 0x0A
+7EB: 06 49 00 14 40 00 00 00    # Fuel pump ECU: Supports 0x04, 0x06, 0x0A
 ```
 
 ### Response Timing
@@ -792,8 +793,8 @@ Scan tools can also query specific ECUs using **physical addresses**. Only the E
 | Request to | Services | Anything else |
 |------------|----------|---------------|
 | `0x7E0` engine | 01, 02, 03, 04, 06, 07, 09, 0A | `7F <service> 11` from 7E8 |
-| `0x7E1` transmission | 01 (PIDs 00, 04, 05, 20, 40), 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7E9 |
-| `0x7E3` fuel pump | 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7EB |
+| `0x7E1` transmission | 01 (PIDs 00, 04, 05), 09 (00, 04, 06, 0A) | `7F <service> 11` from 7E9 |
+| `0x7E3` fuel pump | 09 (00, 04, 06, 0A) | `7F <service> 11` from 7EB |
 
 A PID or InfoType the addressed ECU does not have gets no answer, as on `0x7DF`.
 
@@ -1118,7 +1119,7 @@ Step 4-9: Six Consecutive Frames
   CF #1: 21 2E FF FF 14 10 FF FF
   CF #2: 22 67 10 FF FF 14 10 00
   CF #3: 23 00 00 00 B2 21 0C 10
-  CF #4: 24 B2 00 00 00 00 01 B7
+  CF #4: 24 00 00 00 00 00 01 B7
   CF #5: 25 03 1A 0E 14 10 00 00
   CF #6: 26 00 00 00 00 00 00 00  (2 data bytes, then padding)
 
@@ -1155,15 +1156,15 @@ Step 3: 5ms delay for bus arbitration
 Step 4: Transmission ECU responds
   Trans ECU (0x7E9): 06 49 00 14 40 00 00 00
                      │  │  │  │  │
-                     │  │  │  │  └── Different PIDs supported
-                     │  │  │  └───── 0x14 (PIDs 0x02,0x04)
+                     │  │  │  │  └── 0x40 (PID 0x0A)
+                     │  │  │  └───── 0x14 (PIDs 0x04,0x06)
                      │  │  └────────── PID 0x00
                      │  └───────────── Mode 0x49
                      └──────────────── 6 bytes
 
 Result: Scan tool discovers TWO emissions ECUs
         - Engine ECU supports: 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
-        - Trans ECU supports: 0x02, 0x04
+        - Trans ECU supports: 0x04, 0x06, 0x0A (the VIN, 0x02, comes from the engine ECU only)
 ```
 
 ---
