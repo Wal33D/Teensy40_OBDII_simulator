@@ -561,6 +561,7 @@ The simulator cycles through five realistic driving states every 10 seconds with
 - **Data Ranges**: Values within specified limits
 - **Bit Encoding**: Proper bitmask implementation for PID support
 - **Unsupported PIDs**: no response, as SAE J1979 requires on CAN; the scan tool shows NO DATA
+- **Multiple PIDs per request**: up to 6 PIDs answered in one message per ECU (see Example 6)
 
 ### Negative Responses
 - **None are sent**: on CAN a legislated OBD ECU stays silent for a PID it does not support
@@ -682,6 +683,41 @@ The simulator sends no frame. The scan tool waits for its timeout and reports
 NO DATA (an ELM327 prints `NO DATA`). This is what SAE J1979 asks for on CAN:
 an ECU answers only the PIDs it supports and sends no negative response for
 the others.
+
+### Example 6: Several PIDs in One Request
+
+SAE J1979 allows up to six PIDs in one Mode 01 request on CAN. Each ECU
+answers all the PIDs it supports in one message: `41`, then PID and data for
+each, in the order of the request.
+
+**Request RPM and speed together:**
+```
+CAN ID: 0x7DF
+Data: [03 01 0C 0D 00 00 00 00]
+```
+
+**Response (fits a single frame):**
+```
+CAN ID: 0x7E8
+Data: [06 41 0C hh ll 0D ss 00]
+           │  └──────┘ └───┘
+           │   RPM      Speed
+           └─ Mode 01 response
+```
+
+**Longer answers** use ISO-TP multi-frame, like the VIN in Mode 09. Six PIDs:
+```
+Request:  7DF: [07 01 0C 0D 05 04 11 0F]
+Response: 7E8: [10 0E 41 0C hh ll 0D ss]    First frame, 14 bytes in total
+Tester:   7E0: [30 00 00 00 00 00 00 00]    Flow control
+Response: 7E8: [21 05 tt 04 ld 11 tp 0F]    Consecutive frame 1
+Response: 7E8: [22 at 00 00 00 00 00 00]    Consecutive frame 2
+```
+
+- A PID the ECU does not support is left out of the answer.
+- An ECU that supports none of the requested PIDs sends nothing.
+- `01 00 20 40` in one request is answered by both the engine (0x7E8) and the
+  transmission (0x7E9), each with its three bitmaps in one 16-byte message.
 
 ## Integration with Other Modes
 
