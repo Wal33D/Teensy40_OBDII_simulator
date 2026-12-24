@@ -95,6 +95,10 @@ void ecu_simClass::update_pots(void)
       {
           ecu.dtc = 0;
           digitalWrite(LED_red, LOW);
+
+          // The freeze frames go away together with their DTCs
+          freeze_frame[0].data_stored = false;
+          freeze_frame[1].data_stored = false;
       }
     }
   }

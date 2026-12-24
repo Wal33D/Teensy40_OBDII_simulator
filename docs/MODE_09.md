@@ -62,7 +62,7 @@ CAN bus frames are limited to 8 bytes of data:
 - **Single Frame Limit**: 7 data bytes (1 byte for PCI - Protocol Control Information)
 - **VIN Length**: 17 characters + 3-byte header = 20 bytes → **Requires multi-frame**
 - **Calibration ID**: 16 characters + 3-byte header = 19 bytes → **Requires multi-frame**
-- **Performance Tracking**: 41 bytes + 2-byte header = 43 bytes → **Requires multi-frame**
+- **Performance Tracking**: 2-byte header + count byte + 40 counter bytes = 43 bytes → **Requires multi-frame**
 
 ### ISO-TP Message Flow
 
@@ -304,9 +304,13 @@ case VIN_REQUEST:  // 0x02
 Mode response
 ```
 
+Each calibration ID is exactly 16 bytes (SAE J1979; a shorter ID is padded with 0x00), so every ECU's message is 19 bytes.
+
 **Calibration ID (Mercedes-Benz):**
 ```
-"2769011200190170"
+"2769011200190170"    ECM (0x7E8)
+"0009023727190000"    TCM (0x7E9)
+"0009012100190056"    FPCM (0x7EB)
 ```
 
 **Calibration ID Structure:**
@@ -374,7 +378,7 @@ case CAL_ID_REQUEST:  // 0x04
 
 **Emissions Context**: The primary anti-tampering mechanism to prevent illegal emissions modifications. Central to detecting "defeat devices."
 
-**Protocol**: Single frame (6 bytes)
+**Protocol**: Single frame (7 bytes: `49 06 01` + 4 CVN bytes)
 
 **Response Format**:
 ```
@@ -392,12 +396,12 @@ Mode response
 
 **Single Frame Response:**
 ```
-7E8: 06 49 06 01 EB 85 49 39
+7E8: 07 49 06 01 EB 85 49 39
      │  │  │  │  └───────────── CVN: 0xEB854939
      │  │  │  └──────────────── Item count: 1
      │  │  └─────────────────── PID 0x06
      │  └────────────────────── Mode 0x49
-     └───────────────────────── Single frame, 6 bytes
+     └───────────────────────── Single frame, 7 bytes
 ```
 
 **CVN Verification Process:**
@@ -417,7 +421,7 @@ Result: SOFTWARE TAMPERING DETECTED
 ```cpp
 case CVN_REQUEST:  // 0x06
     can_MsgTx.id = PID_REPLY_ENGINE;
-    can_MsgTx.buf[0] = 0x06;     // Single frame, 6 bytes
+    can_MsgTx.buf[0] = 0x07;     // Single frame, 7 bytes
     can_MsgTx.buf[2] = CVN_REQUEST;
     can_MsgTx.buf[3] = 0x01;     // 1 CVN
     can_MsgTx.buf[4] = 0xEB;     // CVN bytes
@@ -444,52 +448,59 @@ case CVN_REQUEST:  // 0x06
 
 **Protocol**: ISO-TP multi-frame (43 bytes)
 
-**Response Format**:
+**Response Format** (SAE J1979, spark ignition):
 ```
-49 08 [41 bytes of performance tracking data]
-^^    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-│     Performance counters (numerator/denominator pairs)
+49 08 14 [20 counters, 2 bytes each, high byte first]
+^^    ^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+│     │  Performance counters (40 bytes)
+│     Number of data items: 0x14 = 20 counters
 Mode response
 ```
 
-**Data Structure**: Pairs of 16-bit counters for each monitor:
+**Data Structure**: 16-bit counters in a fixed order. After the two general
+counters each monitor has a pair:
 ```
-[Monitor Type] [Numerator] [Denominator]
-- Numerator: Times monitor completed successfully
-- Denominator: Opportunities to run
-- Ratio: Indicates monitor effectiveness
-```
-
-**Real Mercedes-Benz Performance Data (41 bytes):**
-```
-0x14, 0x10, 0x62, 0x2E, 0x4C, 0x17, 0x69, 0x10,
-0x62, 0x17, 0x04, 0xD0, 0x10, 0x10, 0x06, 0x2E,
-0x00, 0x17, 0x00, 0x00, 0xD0, 0x00, 0x10, 0x00,
-0x2E, 0x00, 0x11, 0x00, 0x00, 0xD0, 0x00, 0x0E,
-0x00, 0x00, 0x00, 0x00, 0x00, 0xD0, 0x00, 0x00,
-0x00
+[Completions] [Conditions]
+- Completions: Times the monitor ran to completion
+- Conditions:  Times the conditions to run it were met
+- Ratio:       Completions / Conditions
 ```
 
-**Monitor Types Tracked:**
-1. **Catalyst Monitor** - Ensures catalytic converter is working
-2. **Heated Catalyst** - Monitors catalyst warm-up performance
-3. **EVAP System** - Checks for fuel vapor leaks
-4. **Secondary Air** - Verifies air injection for emissions
-5. **A/C Refrigerant** - (Not emissions-related on all vehicles)
-6. **Oxygen Sensor** - O2 sensor functionality
-7. **Oxygen Sensor Heater** - O2 heater circuit
-8. **EGR System** - Exhaust Gas Recirculation monitoring
-9. **NMHC Catalyst** - Non-methane hydrocarbon catalyst (diesel)
-10. **NOx/SCR Monitor** - Nitrogen oxide reduction (diesel)
-11. **Boost Pressure** - Turbo/supercharger control (affects emissions)
-12. **PM Filter** - Diesel particulate filter monitoring
+**Performance data sent by the simulator (20 counters after the count byte `14`):**
+```
+ #  Counter     Bytes   Value
+ 1  OBDCOND     14 10    5,136   OBD monitoring conditions met
+ 2  IGNCNTR     B2 2E   45,614   Ignition cycles
+ 3  CATCOMP1    FF FF   65,535   Catalyst bank 1 completions
+ 4  CATCOND1    14 10    5,136   Catalyst bank 1 conditions
+ 5  CATCOMP2    FF FF   65,535   Catalyst bank 2 completions
+ 6  CATCOND2    67 10   26,384   Catalyst bank 2 conditions
+ 7  O2SCOMP1    FF FF   65,535   O2 sensor bank 1 completions
+ 8  O2SCOND1    14 10    5,136   O2 sensor bank 1 conditions
+ 9  O2SCOMP2    00 00        0   O2 sensor bank 2 (not equipped)
+10  O2SCOND2    00 00        0
+11  EGRCOMP     B2 21   45,601   EGR/VVT completions
+12  EGRCOND     0C 10    3,088   EGR/VVT conditions
+13  AIRCOMP     B2 00   45,568   Secondary air completions
+14  AIRCOND     00 00        0   Secondary air conditions
+15  EVAPCOMP    00 01        1   EVAP completions
+16  EVAPCOND    B7 03   46,851   EVAP conditions
+17  SO2SCOMP1   1A 0E    6,670   Secondary O2 sensor bank 1 completions
+18  SO2SCOND1   14 10    5,136   Secondary O2 sensor bank 1 conditions
+19  SO2SCOMP2   00 00        0   Secondary O2 sensor bank 2 (not equipped)
+20  SO2SCOND2   00 00        0
+```
 
 **Example Decoding:**
 ```
-Bytes 0-1: 0x14, 0x10 → Monitor completed 20 times out of 16 opportunities
-                         (Can exceed 100% if multiple completions per drive cycle)
-Bytes 2-3: 0x62, 0x2E → Completed 98 times out of 46 opportunities
+49 08 14 14 10 B2 2E ...
+      │  └──┘  └──┘
+      │    │     └─ IGNCNTR = 0xB22E = 45,614
+      │    └─────── OBDCOND = 0x1410 = 5,136
+      └──────────── 20 counters follow
 ```
+The count byte and the first counter both start with `14`; a message without
+the count byte would be read one byte off.
 
 **EPA Requirements:**
 - Monitors must run "frequently enough" under normal driving
@@ -499,21 +510,22 @@ Bytes 2-3: 0x62, 0x2E → Completed 98 times out of 46 opportunities
 
 **Multi-Frame Sequence:**
 ```
-Frame 1 (FF): 7E8: 10 2B 49 08 14 10 62 2E
-                    │  │  │  │  └───────────── First 4 data bytes
-                    │  │  │  └──────────────── PID 0x08
-                    │  │  └─────────────────── Mode 0x49
-                    │  └────────────────────── Length: 0x2B (43 bytes)
-                    └───────────────────────── First Frame
+Frame 1 (FF): 7E8: 10 2B 49 08 14 14 10 B2
+                    │  │  │  │  │  └───────── OBDCOND (14 10), then IGNCNTR starts
+                    │  │  │  │  └──────────── Item count: 0x14 (20 counters)
+                    │  │  │  └─────────────── PID 0x08
+                    │  │  └────────────────── Mode 0x49
+                    │  └───────────────────── Length: 0x2B (43 bytes)
+                    └──────────────────────── First Frame
 
 Flow Control: 7E0: 30 00 0A 00 00 00 00 00
 
-Frame 2 (CF): 7E8: 21 4C 17 69 10 62 17 04  # CF #1
-Frame 3 (CF): 7E8: 22 D0 10 10 06 2E 00 17  # CF #2
-Frame 4 (CF): 7E8: 23 00 00 D0 00 10 00 2E  # CF #3
-Frame 5 (CF): 7E8: 24 00 11 00 00 D0 00 0E  # CF #4
-Frame 6 (CF): 7E8: 25 00 00 00 00 00 D0 00  # CF #5
-Frame 7 (CF): 7E8: 26 00 00 00 00 00 00 00  # CF #6 (padded)
+Frame 2 (CF): 7E8: 21 2E FF FF 14 10 FF FF  # CF #1
+Frame 3 (CF): 7E8: 22 67 10 FF FF 14 10 00  # CF #2
+Frame 4 (CF): 7E8: 23 00 00 00 B2 21 0C 10  # CF #3
+Frame 5 (CF): 7E8: 24 B2 00 00 00 00 01 B7  # CF #4
+Frame 6 (CF): 7E8: 25 03 1A 0E 14 10 00 00  # CF #5
+Frame 7 (CF): 7E8: 26 00 00 00 00 00 00 00  # CF #6 (2 data bytes, then padding)
 ```
 
 **Implementation:**
@@ -524,19 +536,19 @@ case PERF_TRACK_REQUEST:  // 0x08
     uint8_t perf_data[43];
     perf_data[0] = MODE9_RESPONSE;      // 0x49
     perf_data[1] = PERF_TRACK_REQUEST;  // 0x08
+    perf_data[2] = 0x14;                // 20 counters follow
 
-    // Real Mercedes-Benz performance tracking data
-    uint8_t perf_values[] = {
-        0x14, 0x10, 0x62, 0x2E, 0x4C, 0x17, 0x69, 0x10,
-        0x62, 0x17, 0x04, 0xD0, 0x10, 0x10, 0x06, 0x2E,
-        0x00, 0x17, 0x00, 0x00, 0xD0, 0x00, 0x10, 0x00,
-        0x2E, 0x00, 0x11, 0x00, 0x00, 0xD0, 0x00, 0x0E,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0xD0, 0x00, 0x00,
-        0x00
+    // 20 two-byte counters, high byte first (see table above)
+    uint8_t iumpr_values[] = {
+        0x14, 0x10, 0xB2, 0x2E, 0xFF, 0xFF, 0x14, 0x10,
+        0xFF, 0xFF, 0x67, 0x10, 0xFF, 0xFF, 0x14, 0x10,
+        0x00, 0x00, 0x00, 0x00, 0xB2, 0x21, 0x0C, 0x10,
+        0xB2, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
+        0x1A, 0x0E, 0x14, 0x10, 0x00, 0x00, 0x00, 0x00
     };
 
-    for(int i = 0; i < 41; i++) {
-        perf_data[i+2] = perf_values[i];
+    for(int i = 0; i < 40; i++) {
+        perf_data[i+3] = iumpr_values[i];
     }
 
     ecu_sim->isotp_init_transfer(perf_data, 43, PID_REPLY_ENGINE, MODE9, PERF_TRACK_REQUEST);
@@ -562,6 +574,8 @@ case PERF_TRACK_REQUEST:  // 0x08
 │     Number of data items
 Mode response
 ```
+
+Each ECU name is exactly 20 bytes (SAE J1979, padded with 0x00), so every ECU's message is 23 bytes: the ECM, the TCM (`TCM` 00 `-TransmisCtrl` + 3 × 00) and the FPCM (`FPCM` 00 `-FuelPumpCtrl` + 2 × 00).
 
 **ECU Name (Mercedes-Benz Engine):**
 ```
@@ -880,15 +894,14 @@ CVN:            0xEB854939
 These are actual values from Mercedes ECU firmware, not invented numbers.
 
 **2. Authentic Performance Tracking:**
-The 41 bytes of performance tracking data represent real-world monitor execution:
+The 20 performance counters (40 bytes behind the count byte `14`) represent monitor execution:
 ```cpp
-uint8_t perf_values[] = {
-    0x14, 0x10, 0x62, 0x2E, 0x4C, 0x17, 0x69, 0x10,
-    0x62, 0x17, 0x04, 0xD0, 0x10, 0x10, 0x06, 0x2E,
-    0x00, 0x17, 0x00, 0x00, 0xD0, 0x00, 0x10, 0x00,
-    0x2E, 0x00, 0x11, 0x00, 0x00, 0xD0, 0x00, 0x0E,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0xD0, 0x00, 0x00,
-    0x00
+uint8_t iumpr_values[] = {
+    0x14, 0x10, 0xB2, 0x2E, 0xFF, 0xFF, 0x14, 0x10,
+    0xFF, 0xFF, 0x67, 0x10, 0xFF, 0xFF, 0x14, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0xB2, 0x21, 0x0C, 0x10,
+    0xB2, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
+    0x1A, 0x0E, 0x14, 0x10, 0x00, 0x00, 0x00, 0x00
 };
 ```
 
@@ -1049,12 +1062,12 @@ Step 1: Request CVN
                    └───── Mode 0x09
 
 Step 2: Single Frame Response
-  ECU → Tester: 06 49 06 01 EB 85 49 39
+  ECU → Tester: 07 49 06 01 EB 85 49 39
                 │  │  │  │  └───────────────── CVN: 0xEB854939
                 │  │  │  └──────────────────── 1 CVN
                 │  │  └─────────────────────── PID 0x06
                 │  └────────────────────────── Mode 0x49
-                └───────────────────────────── Single frame, 6 bytes
+                └───────────────────────────── Single frame, 7 bytes
 
 CVN Value: 0xEB854939
 ```
@@ -1072,8 +1085,9 @@ Step 1: Request
                    └───── Mode 0x09
 
 Step 2: First Frame (43 bytes total)
-  ECU → Tester: 10 2B 49 08 14 10 62 2E
-                │  │  │  │  └───────────────── First 4 data bytes
+  ECU → Tester: 10 2B 49 08 14 14 10 B2
+                │  │  │  │  │  └────────────── First counter bytes
+                │  │  │  │  └───────────────── Item count: 20 counters
                 │  │  │  └──────────────────── PID 0x08
                 │  │  └─────────────────────── Mode 0x49
                 │  └────────────────────────── 43 bytes (0x2B)
@@ -1083,12 +1097,12 @@ Step 3: Flow Control
   Tester → ECU: 30 00 0A 00 00 00 00 00
 
 Step 4-9: Six Consecutive Frames
-  CF #1: 21 4C 17 69 10 62 17 04
-  CF #2: 22 D0 10 10 06 2E 00 17
-  CF #3: 23 00 00 D0 00 10 00 2E
-  CF #4: 24 00 11 00 00 D0 00 0E
-  CF #5: 25 00 00 00 00 00 D0 00
-  CF #6: 26 00 00 00 00 00 00 00  (padded)
+  CF #1: 21 2E FF FF 14 10 FF FF
+  CF #2: 22 67 10 FF FF 14 10 00
+  CF #3: 23 00 00 00 B2 21 0C 10
+  CF #4: 24 B2 00 00 00 00 01 B7
+  CF #5: 25 03 1A 0E 14 10 00 00
+  CF #6: 26 00 00 00 00 00 00 00  (2 data bytes, then padding)
 
 Total: 1 FF + 6 CF = 7 frames
 Data: 6 bytes (FF) + 6×7 bytes (CF) = 48 bytes transmitted
@@ -1158,7 +1172,7 @@ Result: Scan tool discovers TWO emissions ECUs
 | 0x00 | Supported PIDs | 6 bytes | Multi-ECU, Single Frame |
 | 0x02 | VIN | 20 bytes | Multi-Frame (3 frames) |
 | 0x04 | Cal ID | 19 bytes | Multi-Frame (3 frames) |
-| 0x06 | CVN | 6 bytes | Single Frame |
+| 0x06 | CVN | 7 bytes | Single Frame |
 | 0x08 | Perf Track | 43 bytes | Multi-Frame (7 frames!) |
 | 0x0A | ECU Name | 23 bytes | Multi-Frame (4 frames) |
 | 0x14 | Aux I/O | 5 bytes | Single Frame |

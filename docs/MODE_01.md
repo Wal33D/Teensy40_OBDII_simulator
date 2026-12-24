@@ -412,7 +412,7 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 
 ### Version 3.0 - Modular Architecture (Current)
 - **Refactored to plugin-based architecture**: Mode handlers now auto-register at compile time
-- **Added proper negative responses**: Unsupported PIDs return ISO 14229 compliant 0x7F response
+- **Unsupported PIDs**: get no response (an earlier version sent a 0x7F frame; see Example 5)
 - **Removed duplicate handlers**: Consolidated Mode 01 implementation
 
 ### CAN ID Communication Fix (Commit 300f14c)
@@ -560,12 +560,12 @@ The simulator cycles through five realistic driving states every 10 seconds with
 - **Formula Accuracy**: All formulas match SAE J1979 specification
 - **Data Ranges**: Values within specified limits
 - **Bit Encoding**: Proper bitmask implementation for PID support
-- **Negative Response**: 0x7F response for unsupported PIDs (NRC 0x12)
+- **Unsupported PIDs**: no response, as SAE J1979 requires on CAN; the scan tool shows NO DATA
+- **Multiple PIDs per request**: up to 6 PIDs answered in one message per ECU (see Example 6)
 
-### ISO 14229 (UDS) Extensions
-- **Negative Response Format**: `7F [Service] [PID] [NRC]`
-- **NRC 0x12**: Sub-function Not Supported (requestSequenceError)
-- **Proper Error Handling**: Graceful rejection of invalid requests
+### Negative Responses
+- **None are sent**: on CAN a legislated OBD ECU stays silent for a PID it does not support
+- **Format, should one ever be needed**: `03 7F [Service] [NRC]` (three bytes; the PID is not part of it)
 
 ## Usage Examples
 
@@ -628,7 +628,7 @@ Data: [02 01 00 00 00 00 00 00]
 **Response 1 (Engine ECU):**
 ```
 CAN ID: 0x7E8
-Data: [06 41 00 BF BE B8 93 00]
+Data: [06 41 00 BF BF B8 93 00]
       [Len +40 PID Bitmask   Pad]
 ```
 
@@ -640,8 +640,8 @@ Data: [06 41 00 18 00 00 00 00]
 
 **Decoding Engine Bitmask:**
 ```
-0xBF = 1011 1111 → PIDs 01,03,04,05,06,07,08,09
-0xBE = 1011 1110 → PIDs 0B,0C,0D,0E,0F,10
+0xBF = 1011 1111 → PIDs 01,03,04,05,06,07,08
+0xBF = 1011 1111 → PIDs 09,0B,0C,0D,0E,0F,10
 0xB8 = 1011 1000 → PIDs 11,13,14,15
 0x93 = 1001 0011 → PIDs 19,1C,1F,20
 ```
@@ -677,18 +677,47 @@ CAN ID: 0x7DF
 Data: [02 01 FF 00 00 00 00 00]
 ```
 
-**Response (Negative):**
+**Response:** none.
+
+The simulator sends no frame. The scan tool waits for its timeout and reports
+NO DATA (an ELM327 prints `NO DATA`). This is what SAE J1979 asks for on CAN:
+an ECU answers only the PIDs it supports and sends no negative response for
+the others.
+
+### Example 6: Several PIDs in One Request
+
+SAE J1979 allows up to six PIDs in one Mode 01 request on CAN. Each ECU
+answers all the PIDs it supports in one message: `41`, then PID and data for
+each, in the order of the request.
+
+**Request RPM and speed together:**
 ```
-CAN ID: 0x7E8
-Data: [03 7F 01 FF 12 00 00 00]
-      [Len NR Svc PID NRC Pad   ]
+CAN ID: 0x7DF
+Data: [03 01 0C 0D 00 00 00 00]
 ```
 
-**Meaning:**
-- `7F` = Negative Response Service Identifier
-- `01` = Echo requested service (Mode 01)
-- `FF` = Echo requested PID
-- `12` = NRC: Sub-function Not Supported
+**Response (fits a single frame):**
+```
+CAN ID: 0x7E8
+Data: [06 41 0C hh ll 0D ss 00]
+           │  └──────┘ └───┘
+           │   RPM      Speed
+           └─ Mode 01 response
+```
+
+**Longer answers** use ISO-TP multi-frame, like the VIN in Mode 09. Six PIDs:
+```
+Request:  7DF: [07 01 0C 0D 05 04 11 0F]
+Response: 7E8: [10 0E 41 0C hh ll 0D ss]    First frame, 14 bytes in total
+Tester:   7E0: [30 00 00 00 00 00 00 00]    Flow control
+Response: 7E8: [21 05 tt 04 ld 11 tp 0F]    Consecutive frame 1
+Response: 7E8: [22 at 00 00 00 00 00 00]    Consecutive frame 2
+```
+
+- A PID the ECU does not support is left out of the answer.
+- An ECU that supports none of the requested PIDs sends nothing.
+- `01 00 20 40` in one request is answered by both the engine (0x7E8) and the
+  transmission (0x7E9), each with its three bitmaps in one 16-byte message.
 
 ## Integration with Other Modes
 

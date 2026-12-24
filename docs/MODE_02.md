@@ -60,16 +60,29 @@ Freeze frame data is:
 
 The simulator supports the following PIDs for freeze frame retrieval:
 
+Every response carries the frame number right after the PID (SAE J1979 service 02): `42 [PID] [frame_num] [data]`.
+
 ### PID 0x00 - Supported PIDs [01-20]
 ```
-Response: 42 00 E8 19 30 12
-Indicates which PIDs are available in freeze frames
+Request:  02 00 [frame_num]
+Response: 42 00 [frame_num] 48 19 90 00
+Indicates which PIDs are available in freeze frames: 02, 05, 0C, 0D, 10, 11, 14
+Answered whether or not a freeze frame is stored
 ```
+
+### PID 0x02 - DTC That Stored the Freeze Frame
+```
+Request:  02 02 [frame_num]
+Response: 42 02 [frame_num] [DTC high] [DTC low]
+Frame 0:  01 00 (P0100)    Frame 1: 02 00 (P0200)
+No frame stored: 00 00
+```
+This is the request a scan tool uses to find out whether a freeze frame exists.
 
 ### PID 0x05 - Engine Coolant Temperature
 ```
 Request:  02 05 [frame_num]
-Response: 42 05 [temp]
+Response: 42 05 [frame_num] [temp]
 Formula:  Temperature (°C) = Value - 40
 Range:    -40°C to 215°C
 ```
@@ -77,7 +90,7 @@ Range:    -40°C to 215°C
 ### PID 0x0C - Engine RPM
 ```
 Request:  02 0C [frame_num]
-Response: 42 0C [A] [B]
+Response: 42 0C [frame_num] [A] [B]
 Formula:  RPM = (A × 256 + B) / 4
 Range:    0 to 16,383.75 RPM
 ```
@@ -85,7 +98,7 @@ Range:    0 to 16,383.75 RPM
 ### PID 0x0D - Vehicle Speed
 ```
 Request:  02 0D [frame_num]
-Response: 42 0D [speed]
+Response: 42 0D [frame_num] [speed]
 Formula:  Speed (km/h) = Value
 Range:    0 to 255 km/h
 ```
@@ -93,7 +106,7 @@ Range:    0 to 255 km/h
 ### PID 0x10 - Mass Air Flow (MAF)
 ```
 Request:  02 10 [frame_num]
-Response: 42 10 [A] [B]
+Response: 42 10 [frame_num] [A] [B]
 Formula:  MAF (grams/sec) = (A × 256 + B) / 100
 Range:    0 to 655.35 g/s
 ```
@@ -101,7 +114,7 @@ Range:    0 to 655.35 g/s
 ### PID 0x11 - Throttle Position
 ```
 Request:  02 11 [frame_num]
-Response: 42 11 [position]
+Response: 42 11 [frame_num] [position]
 Formula:  Throttle (%) = (Value × 100) / 255
 Range:    0% to 100%
 ```
@@ -109,7 +122,7 @@ Range:    0% to 100%
 ### PID 0x14 - O2 Sensor Voltage (Bank 1, Sensor 1)
 ```
 Request:  02 14 [frame_num]
-Response: 42 14 [voltage] [trim]
+Response: 42 14 [frame_num] [voltage] [trim]
 Formula:  Voltage = Value × 0.005V
 Range:    0 to 1.275V
 ```
@@ -129,6 +142,8 @@ This simulator stores **2 independent freeze frames** to support multiple DTCs:
 - **Frame Number**: 0x01
 - **Storage Index**: `freeze_frame[1]`
 - **Triggered By**: First DTC set (same trigger as Frame 0)
+
+A second press of SW1 takes the DTCs away again and both frames with them.
 
 ### Storage Structure
 
@@ -247,14 +262,14 @@ Mode 02 implementation follows SAE J1979 requirements:
 - **Request Format**: `02 [PID] [Frame_Number]`
 - **Response Format**: `42 [PID] [Data]`
 - **Frame Numbering**: 0x00 for first DTC, 0x01 for second, etc.
-- **No Data Response**: Returns empty frame if no freeze frame stored
+- **No Data Response**: With no freeze frame stored, PID 02 returns DTC 00 00 and PID 00 the supported PIDs; data PIDs get no response
 
 ### ISO 15031-5 Compliance
 
 Follows ISO 15031-5 for emissions diagnostics:
 
 - Freeze frames mandatory for emissions DTCs
-- Same PID support as Mode 01 (current data)
+- Freeze frame PIDs are a subset of Mode 01 (02, 05, 0C, 0D, 10, 11, 14)
 - Historical snapshot at DTC set time
 - Associated with specific fault codes
 
@@ -275,8 +290,13 @@ All Mode 02 responses fit in single CAN frame (≤7 data bytes):
 Byte 0: [Length]     - Number of data bytes
 Byte 1: 0x42         - Mode 02 response
 Byte 2: [PID]        - Requested PID
-Byte 3-7: [Data]     - PID-specific data
+Byte 3: [Frame]      - Frame number (echo of the request)
+Byte 4-7: [Data]     - PID-specific data
 ```
+
+No response is sent for a PID that is not in the freeze frame, for a frame
+number above 1, and for a data PID while no frame is stored. The scan tool
+then times out and shows NO DATA.
 
 ## Usage Examples with Actual Commands
 
@@ -285,20 +305,38 @@ Byte 3-7: [Data]     - PID-specific data
 **Request supported PIDs in freeze frames:**
 ```
 CAN ID: 0x7DF
-Data:   02 02 00 00 00 00 00 00
-        │  │  │
-        │  │  └─ PID 00 (supported PIDs)
-        │  └──── Mode 02 (freeze frame)
-        └─────── Length (2 bytes)
+Data:   03 02 00 00 00 00 00 00
+        │  │  │  │
+        │  │  │  └─ Frame 0
+        │  │  └──── PID 00 (supported PIDs)
+        │  └─────── Mode 02 (freeze frame)
+        └────────── Length (3 bytes)
 
 Response:
 CAN ID: 0x7E8
-Data:   06 42 00 E8 19 30 12 00
-        │  │  │  └──────────┘
-        │  │  │       └─ Supported PID bitmap
-        │  │  └───────── PID 00
+Data:   07 42 00 00 48 19 90 00
+        │  │  │  │  └──────────┘
+        │  │  │  │       └─ Supported PID bitmap (02, 05, 0C, 0D, 10, 11, 14)
+        │  │  │  └───────── Frame 0
+        │  │  └──────────── PID 00
+        │  └─────────────── Mode 02 response
+        └────────────────── Length (7 bytes)
+```
+
+**Ask which DTC stored the frame (PID 02):**
+```
+CAN ID: 0x7DF
+Data:   03 02 02 00 00 00 00 00
+
+Response:
+CAN ID: 0x7E8
+Data:   05 42 02 00 01 00 00 00
+        │  │  │  │  └──┘
+        │  │  │  │    └─ DTC P0100 (00 00 here means: no freeze frame stored)
+        │  │  │  └────── Frame 0
+        │  │  └───────── PID 02
         │  └──────────── Mode 02 response
-        └─────────────── Length (6 bytes)
+        └─────────────── Length (5 bytes)
 ```
 
 ### Example 2: Retrieve Engine RPM from Freeze Frame 0
@@ -315,13 +353,14 @@ Data:   03 02 0C 00 00 00 00 00
 
 Response:
 CAN ID: 0x7E8
-Data:   04 42 0C 09 9A 00 00 00
-        │  │  │  └──┘
-        │  │  │    └─ RPM data (0x099A = 2458)
-        │  │  │       Actual RPM = 2458 / 4 = 614.5 RPM
-        │  │  └────── PID 0C
-        │  └───────── Mode 02 response
-        └──────────── Length (4 bytes)
+Data:   05 42 0C 00 09 9A 00 00
+        │  │  │  │  └──┘
+        │  │  │  │    └─ RPM data (0x099A = 2458)
+        │  │  │  │       Actual RPM = 2458 / 4 = 614.5 RPM
+        │  │  │  └────── Frame 0
+        │  │  └───────── PID 0C
+        │  └──────────── Mode 02 response
+        └─────────────── Length (5 bytes)
 ```
 
 ### Example 3: Retrieve Coolant Temperature from Freeze Frame 1
@@ -338,13 +377,14 @@ Data:   03 02 05 01 00 00 00 00
 
 Response:
 CAN ID: 0x7E8
-Data:   03 42 05 87 00 00 00 00
-        │  │  │  │
-        │  │  │  └─ Temp value (0x87 = 135)
-        │  │  │     Actual temp = 135 - 40 = 95°C
-        │  │  └──── PID 05
-        │  └─────── Mode 02 response
-        └────────── Length (3 bytes)
+Data:   04 42 05 01 87 00 00 00
+        │  │  │  │  │
+        │  │  │  │  └─ Temp value (0x87 = 135)
+        │  │  │  │     Actual temp = 135 - 40 = 95°C
+        │  │  │  └──── Frame 1
+        │  │  └─────── PID 05
+        │  └────────── Mode 02 response
+        └───────────── Length (4 bytes)
 ```
 
 ### Example 4: Retrieve Vehicle Speed at Fault Time
@@ -361,12 +401,13 @@ Data:   03 02 0D 00 00 00 00 00
 
 Response:
 CAN ID: 0x7E8
-Data:   03 42 0D 00 00 00 00 00
-        │  │  │  │
-        │  │  │  └─ Speed = 0 km/h (vehicle was stopped)
-        │  │  └──── PID 0D
-        │  └─────── Mode 02 response
-        └────────── Length (3 bytes)
+Data:   04 42 0D 00 00 00 00 00
+        │  │  │  │  │
+        │  │  │  │  └─ Speed = 0 km/h (vehicle was stopped)
+        │  │  │  └──── Frame 0
+        │  │  └─────── PID 0D
+        │  └────────── Mode 02 response
+        └───────────── Length (4 bytes)
 ```
 
 ### Example 5: Request Non-Existent Freeze Frame
@@ -381,12 +422,7 @@ Data:   03 02 0C 02 00 00 00 00
         │  └─────── Mode 02
         └────────── Length (3 bytes)
 
-Response:
-CAN ID: 0x7E8
-Data:   00 42 00 00 00 00 00 00
-        │  │
-        │  └─ Mode 02 response
-        └──── Length 0 (no data available)
+Response: none. The simulator stays silent and the scan tool shows NO DATA.
 ```
 
 ### Example 6: Complete Diagnostic Sequence
@@ -408,13 +444,13 @@ Data:   00 42 00 00 00 00 00 00
 2. **Get freeze frame for P0100 (Frame 0):**
    ```
    Request:  03 02 0C 00 00 00 00 00  (RPM at fault)
-   Response: 04 42 0C 09 9A 00 00 00  (614.5 RPM)
+   Response: 05 42 0C 00 09 9A 00 00  (614.5 RPM)
    ```
 
 3. **Get freeze frame for P0200 (Frame 1):**
    ```
    Request:  03 02 05 01 00 00 00 00  (Coolant temp at fault)
-   Response: 03 42 05 87 00 00 00 00  (95°C)
+   Response: 04 42 05 01 87 00 00 00  (95°C)
    ```
 
 4. **Clear DTCs and freeze frames (Mode 04):**
@@ -425,8 +461,11 @@ Data:   00 42 00 00 00 00 00 00
 
 5. **Verify freeze frames cleared:**
    ```
+   Request:  03 02 02 00 00 00 00 00  (DTC that stored frame 0)
+   Response: 05 42 02 00 00 00 00 00  (DTC 0000 - no freeze frame stored)
+
    Request:  03 02 0C 00 00 00 00 00
-   Response: 00 42 00 00 00 00 00 00  (No data - cleared)
+   Response: none                     (No data - cleared)
    ```
 
 ## Summary for Automotive Technicians
