@@ -199,8 +199,9 @@ can_MsgTx.buf[5] = 0x10;  // Bit 4 set (0x14)
                           // Full support: 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
 
 // Transmission ECU (0x7E9)
-can_MsgTx.buf[3] = 0x14;  // Different supported PIDs
-                          // Supports: 0x02, 0x04
+can_MsgTx.buf[3] = 0x14;  // Bits: 00010100
+                          // Supports: 0x04, 0x06 (no 0x02: only the ECM reports the VIN)
+can_MsgTx.buf[4] = 0x40;  // 0x0A
 ```
 
 **Bitmap Decoding:**
@@ -738,9 +739,9 @@ When a diagnostic tester sends a **functional (broadcast) request** to address `
 ```
 7E8: 06 49 00 55 40 10 00 00    # Engine ECU: Supports 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
      (5ms delay)
-7E9: 06 49 00 54 40 00 00 00    # Transmission ECU: Supports 0x02, 0x04, 0x06, 0x0A
+7E9: 06 49 00 14 40 00 00 00    # Transmission ECU: Supports 0x04, 0x06, 0x0A
      (5ms delay)
-7EB: 06 49 00 54 40 00 00 00    # Fuel pump ECU: Supports 0x02, 0x04, 0x06, 0x0A
+7EB: 06 49 00 14 40 00 00 00    # Fuel pump ECU: Supports 0x04, 0x06, 0x0A
 ```
 
 ### Response Timing
@@ -792,8 +793,8 @@ Scan tools can also query specific ECUs using **physical addresses**. Only the E
 | Request to | Services | Anything else |
 |------------|----------|---------------|
 | `0x7E0` engine | 01, 02, 03, 04, 06, 07, 09, 0A | `7F <service> 11` from 7E8 |
-| `0x7E1` transmission | 01 (PIDs 00, 04, 05), 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7E9 |
-| `0x7E3` fuel pump | 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7EB |
+| `0x7E1` transmission | 01 (PIDs 00, 04, 05), 09 (00, 04, 06, 0A) | `7F <service> 11` from 7E9 |
+| `0x7E3` fuel pump | 09 (00, 04, 06, 0A) | `7F <service> 11` from 7EB |
 
 A PID or InfoType the addressed ECU does not have gets no answer, as on `0x7DF`.
 
@@ -1155,15 +1156,15 @@ Step 3: 5ms delay for bus arbitration
 Step 4: Transmission ECU responds
   Trans ECU (0x7E9): 06 49 00 14 40 00 00 00
                      │  │  │  │  │
-                     │  │  │  │  └── Different PIDs supported
-                     │  │  │  └───── 0x14 (PIDs 0x02,0x04)
+                     │  │  │  │  └── 0x40 (PID 0x0A)
+                     │  │  │  └───── 0x14 (PIDs 0x04,0x06)
                      │  │  └────────── PID 0x00
                      │  └───────────── Mode 0x49
                      └──────────────── 6 bytes
 
 Result: Scan tool discovers TWO emissions ECUs
         - Engine ECU supports: 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
-        - Trans ECU supports: 0x02, 0x04
+        - Trans ECU supports: 0x04, 0x06, 0x0A (the VIN, 0x02, comes from the engine ECU only)
 ```
 
 ---

@@ -54,8 +54,8 @@ TEST(physical_mode_09_request_is_answered_only_by_the_addressed_ecu) {
     CHECK_EQ(who_answers(0x7E3, {0x09, 0x06}), "7EB: 49 06 01 8C D7 FF 6C");
 
     CHECK_EQ(who_answers(0x7E0, {0x09, 0x00}), "7E8: 49 00 55 40 10 00");
-    CHECK_EQ(who_answers(0x7E1, {0x09, 0x00}), "7E9: 49 00 54 40 00 00");
-    CHECK_EQ(who_answers(0x7E3, {0x09, 0x00}), "7EB: 49 00 54 40 00 00");
+    CHECK_EQ(who_answers(0x7E1, {0x09, 0x00}), "7E9: 49 00 14 40 00 00");
+    CHECK_EQ(who_answers(0x7E3, {0x09, 0x00}), "7EB: 49 00 14 40 00 00");
 
     // InfoTypes 08 and 14 belong to the engine ECU alone.
     CHECK_EQ(who_answers(0x7E1, {0x09, 0x08}), "");

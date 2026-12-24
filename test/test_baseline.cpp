@@ -48,8 +48,8 @@ TEST(mode_09_supported_infotypes_from_three_ecus) {
     Exchange x = request(0x7DF, {0x09, 0x00});
     CHECK_EQ(x.replies.size(), 3);
     CHECK_EQ(x.payload(0x7E8), "49 00 55 40 10 00");
-    CHECK_EQ(x.payload(0x7E9), "49 00 54 40 00 00");
-    CHECK_EQ(x.payload(0x7EB), "49 00 54 40 00 00");
+    CHECK_EQ(x.payload(0x7E9), "49 00 14 40 00 00");
+    CHECK_EQ(x.payload(0x7EB), "49 00 14 40 00 00");
 }
 
 // The VIN text itself is deliberately not checked here: only the framing.

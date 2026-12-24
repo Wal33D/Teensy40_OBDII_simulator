@@ -148,7 +148,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.id = PID_REPLY_TRANS;
             can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
             can_MsgTx.buf[2] = VEH_INFO_SUPPORTED;
-            can_MsgTx.buf[3] = 0x54;  // Supports: 0x02, 0x04, 0x0A
+            can_MsgTx.buf[3] = 0x14;  // Supports: 0x04, 0x06, 0x0A (no 0x02: the ECM reports the VIN)
             can_MsgTx.buf[4] = 0x40;
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
@@ -161,7 +161,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.id = PID_REPLY_CHASSIS;
             can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
             can_MsgTx.buf[2] = VEH_INFO_SUPPORTED;
-            can_MsgTx.buf[3] = 0x54;  // Supports: 0x02, 0x04, 0x0A
+            can_MsgTx.buf[3] = 0x14;  // Supports: 0x04, 0x06, 0x0A (no 0x02: the ECM reports the VIN)
             can_MsgTx.buf[4] = 0x40;
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
@@ -186,14 +186,14 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Check which ECU should respond based on request ID
                 uint16_t response_id = PID_REPLY_ENGINE;  // Default
 
-                // Determine target ECU from request
-                if (can_MsgRx.id == PID_REQUEST_TRANS) {
-                    response_id = PID_REPLY_TRANS;
-                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
-                    response_id = PID_REPLY_CHASSIS;
+                // Only one ECU of a vehicle reports the VIN: here the ECM.
+                // The TCM and the FPCM do not announce InfoType 02 in their
+                // 09 00 bitmaps (14 40 00 00) and send nothing, on 7DF and
+                // on their own request ids.
+                if (can_MsgRx.id == PID_REQUEST_TRANS || can_MsgRx.id == PID_REQUEST_FPCM) {
+                    break;
                 } else if (can_MsgRx.id == PID_REQUEST) {
-                    // Broadcast request - all ECUs respond
-                    // We'll handle this by sending multiple responses
+                    // Broadcast request - answered by the ECM alone
 
                     // VIN: 4JGDA5HB7JB158144 (17 chars)
                     uint8_t vin_data[20];  // 3 header + 17 VIN
@@ -210,7 +210,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     break;
                 }
 
-                // Single ECU targeted request
+                // Request sent to the ECM itself (0x7E0)
 
                 uint8_t vin_data[20];  // 3 header + 17 VIN
                 vin_data[0] = MODE9_RESPONSE;
@@ -221,7 +221,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     vin_data[i+3] = vin[i];
                 }
 
-                // Multi-frame response from the ECU that was asked
+                // Multi-frame response from the ECM
                 ecu_sim->send_response(vin_data, 20, response_id);
             }
             break;
