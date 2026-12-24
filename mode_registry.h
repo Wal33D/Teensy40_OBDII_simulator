@@ -21,7 +21,7 @@
 // Forward declarations
 extern ecu_t ecu;
 extern freeze_frame_t freeze_frame[2];
-extern isotp_transfer_t isotp_tx;
+extern isotp_transfer_t isotp_tx[ECU_COUNT];
 
 /*
  * Mode Handler Function Signature
@@ -89,6 +89,18 @@ public:
         }
 
         return false;  // No handler found for this mode
+    }
+
+    /*
+     * True when a handler is registered for this mode
+     */
+    static bool has_mode(uint8_t mode_id) {
+        for (uint8_t i = 0; i < mode_count; i++) {
+            if (modes[i].mode_id == mode_id) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*

@@ -82,7 +82,6 @@ extern FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;
 // External ECU data structures (required for Mode 09)
 extern ecu_t ecu;
 extern freeze_frame_t freeze_frame[2];
-extern isotp_transfer_t isotp_tx;
 
 /*
  * Mode 09 Handler - Vehicle Information
@@ -113,7 +112,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         // Handle flow control - continue sending consecutive frames
         // This would be implemented based on pending multi-frame transfers
         // For now, we'll handle it in the multi-frame sections
-        return false;  // Let main update loop handle via isotp_handle_flow_control
+        return true;  // Not a request: flow control is handled in ecu_sim.cpp update()
     }
 
     switch(can_MsgRx.buf[2])  // PID is in buf[2]
@@ -140,7 +139,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x10;  // Bit 4 set
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             // Small delay between ECU responses (realistic timing)
             delay(5);
@@ -154,7 +153,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);
 
@@ -167,7 +166,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case VIN_REQUEST:  // 0x02 - Vehicle Identification Number
@@ -190,7 +189,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 // Determine target ECU from request
                 if (can_MsgRx.id == PID_REQUEST_TRANS) {
                     response_id = PID_REPLY_TRANS;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                 } else if (can_MsgRx.id == PID_REQUEST) {
                     // Broadcast request - all ECUs respond
@@ -206,17 +205,12 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                         vin_data[i+3] = vin[i];
                     }
 
-                    // Only send first ECU if no transfer in progress
-                    if(isotp_tx.state == ISOTP_IDLE) {
-                        // ECM response
-                        ecu_sim->isotp_init_transfer(vin_data, 20, PID_REPLY_ENGINE, MODE9, VIN_REQUEST);
-                        ecu_sim->isotp_send_first_frame();
-                    }
-                    break;  // Additional ECUs will respond when transfer completes
+                    // On a broadcast request only the ECM sends the VIN
+                    ecu_sim->send_response(vin_data, 20, PID_REPLY_ENGINE);
+                    break;
                 }
 
                 // Single ECU targeted request
-                if(isotp_tx.state != ISOTP_IDLE) break;
 
                 uint8_t vin_data[20];  // 3 header + 17 VIN
                 vin_data[0] = MODE9_RESPONSE;
@@ -227,9 +221,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     vin_data[i+3] = vin[i];
                 }
 
-                // Initialize ISO-TP transfer for multi-frame response
-                ecu_sim->isotp_init_transfer(vin_data, 20, response_id, MODE9, VIN_REQUEST);
-                ecu_sim->isotp_send_first_frame();
+                // Multi-frame response from the ECU that was asked
+                ecu_sim->send_response(vin_data, 20, response_id);
             }
             break;
 
@@ -265,15 +258,13 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     response_id = PID_REPLY_TRANS;
                     cal_id = "0009023727190000";  // TCM calibration ID
                     cal_len = 16;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                     cal_id = "0009012100190056";  // FPCM calibration ID
                     cal_len = 16;
                 } else if (can_MsgRx.id == PID_REQUEST) {
-                    // Broadcast request - ALL 3 ECUs respond with their calibration IDs
-                    // Start ECM immediately, queue TCM and FPCM
-
-                    if(isotp_tx.state != ISOTP_IDLE) break;  // Transfer in progress
+                    // Broadcast request - ALL 3 ECUs respond with their calibration IDs,
+                    // each with its own multi-frame transfer, all starting now
 
                     // ECM calibration ID
                     uint8_t ecm_cal_data[19];
@@ -299,19 +290,15 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     const char* fpcm_cal = "0009012100190056";
                     for(int i = 0; i < 16; i++) fpcm_cal_data[i+3] = fpcm_cal[i];
 
-                    // Start ECM transfer immediately
-                    ecu_sim->isotp_init_transfer(ecm_cal_data, 19, PID_REPLY_ENGINE, MODE9, CAL_ID_REQUEST);
-                    ecu_sim->isotp_send_first_frame();
-
-                    // Queue TCM and FPCM transfers
-                    ecu_sim->isotp_queue_transfer(tcm_cal_data, 19, PID_REPLY_TRANS, MODE9, CAL_ID_REQUEST);
-                    ecu_sim->isotp_queue_transfer(fpcm_cal_data, 19, PID_REPLY_CHASSIS, MODE9, CAL_ID_REQUEST);
+                    // First frame of each ECU; each waits for its own flow control
+                    ecu_sim->send_response(ecm_cal_data, 19, PID_REPLY_ENGINE);
+                    ecu_sim->send_response(tcm_cal_data, 19, PID_REPLY_TRANS);
+                    ecu_sim->send_response(fpcm_cal_data, 19, PID_REPLY_CHASSIS);
 
                     break;
                 }
 
                 // Single ECU targeted request
-                if(isotp_tx.state != ISOTP_IDLE) break;
 
                 uint8_t cal_data[19];  // 3 header + 16 cal ID
                 cal_data[0] = MODE9_RESPONSE;
@@ -323,9 +310,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     cal_data[i+3] = cal_id[i];
                 }
 
-                // Initialize ISO-TP transfer for multi-frame response
-                ecu_sim->isotp_init_transfer(cal_data, 3 + cal_len, response_id, MODE9, CAL_ID_REQUEST);
-                ecu_sim->isotp_send_first_frame();
+                // Multi-frame response from the ECU that was asked
+                ecu_sim->send_response(cal_data, 3 + cal_len, response_id);
             }
             break;
 
@@ -359,7 +345,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x85;
             can_MsgTx.buf[6] = 0x49;
             can_MsgTx.buf[7] = 0x39;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);  // Realistic delay between ECU responses
 
@@ -372,7 +358,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xEF;
             can_MsgTx.buf[6] = 0x71;
             can_MsgTx.buf[7] = 0xAD;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
 
             delay(5);  // Realistic delay between ECU responses
 
@@ -385,7 +371,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xD7;
             can_MsgTx.buf[6] = 0xFF;
             can_MsgTx.buf[7] = 0x6C;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case ECU_NAME_REQUEST:  // 0x0A - ECU Name
@@ -421,16 +407,14 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     ecu_prefix = "TCM";
                     ecu_name = "TransmisCtrl";
                     total_len = 23;
-                } else if (can_MsgRx.id == 0x7E3) {  // Request to FPCM
+                } else if (can_MsgRx.id == PID_REQUEST_FPCM) {  // Request to FPCM
                     response_id = PID_REPLY_CHASSIS;
                     ecu_prefix = "FPCM";
                     ecu_name = "FuelPumpCtrl";
                     total_len = 23;
                 } else if (can_MsgRx.id == PID_REQUEST) {
-                    // Broadcast request - ALL 3 ECUs respond with their names
-                    // Start ECM immediately, queue TCM and FPCM
-
-                    if(isotp_tx.state != ISOTP_IDLE) break;  // Transfer in progress
+                    // Broadcast request - ALL 3 ECUs respond with their names,
+                    // each with its own multi-frame transfer, all starting now
 
                     // ECM Name: ECM-EngineControl
                     uint8_t ecm_name_data[23];
@@ -465,19 +449,15 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     for(int i = 0; i < 12; i++) fpcm_name_data[i+9] = fpcm_nm[i];
                     fpcm_name_data[21] = 0x00; fpcm_name_data[22] = 0x00;
 
-                    // Start ECM transfer immediately
-                    ecu_sim->isotp_init_transfer(ecm_name_data, 23, PID_REPLY_ENGINE, MODE9, ECU_NAME_REQUEST);
-                    ecu_sim->isotp_send_first_frame();
-
-                    // Queue TCM and FPCM transfers
-                    ecu_sim->isotp_queue_transfer(tcm_name_data, 23, PID_REPLY_TRANS, MODE9, ECU_NAME_REQUEST);
-                    ecu_sim->isotp_queue_transfer(fpcm_name_data, 23, PID_REPLY_CHASSIS, MODE9, ECU_NAME_REQUEST);
+                    // First frame of each ECU; each waits for its own flow control
+                    ecu_sim->send_response(ecm_name_data, 23, PID_REPLY_ENGINE);
+                    ecu_sim->send_response(tcm_name_data, 23, PID_REPLY_TRANS);
+                    ecu_sim->send_response(fpcm_name_data, 23, PID_REPLY_CHASSIS);
 
                     break;
                 }
 
                 // Single ECU targeted request
-                if(isotp_tx.state != ISOTP_IDLE) break;
 
                 // Build ECU Name message
                 uint8_t name_data[25];  // Max size for any ECU name
@@ -503,9 +483,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     name_data[idx++] = 0x00;
                 }
 
-                // Initialize ISO-TP transfer for multi-frame response
-                ecu_sim->isotp_init_transfer(name_data, total_len, response_id, MODE9, ECU_NAME_REQUEST);
-                ecu_sim->isotp_send_first_frame();
+                // Multi-frame response from the ECU that was asked
+                ecu_sim->send_response(name_data, total_len, response_id);
             }
             break;
 
@@ -531,8 +510,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * counters = 43 bytes (requires multi-frame)
              */
             {
-                // Only start transfer if not already in progress
-                if(isotp_tx.state != ISOTP_IDLE) break;
+                // Engine ECU data: a request sent to another ECU gets no answer
+                // (send_response() below drops it)
 
                 // Performance tracking data (IUMPR - In-Use Monitor Performance Ratio)
                 // Format matches real Mercedes-Benz GLE-Class data (from ECU Modules OBD DATA tab)
@@ -620,9 +599,8 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                     perf_data[i+3] = iumpr_values[i];
                 }
 
-                // Initialize ISO-TP transfer for multi-frame response (43 bytes total)
-                ecu_sim->isotp_init_transfer(perf_data, 43, PID_REPLY_ENGINE, MODE9, PERF_TRACK_REQUEST);
-                ecu_sim->isotp_send_first_frame();
+                // Multi-frame response (43 bytes total)
+                ecu_sim->send_response(perf_data, 43, PID_REPLY_ENGINE);
             }
             break;
 
@@ -645,7 +623,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x18;
             can_MsgTx.buf[6] = 0x00;  // Padding
             can_MsgTx.buf[7] = 0x00;  // Padding
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         default:

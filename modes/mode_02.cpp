@@ -112,7 +112,7 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x19;  // PIDs 0C, 0D, 10
             can_MsgTx.buf[6] = 0x90;  // PIDs 11, 14
             can_MsgTx.buf[7] = 0x00;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case FREEZE_DTC:  // 0x02 - DTC that caused this freeze frame to be stored
@@ -122,7 +122,7 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 can_MsgTx.buf[0] = 0x05;
                 can_MsgTx.buf[4] = (dtc_code & 0xff00) >> 8;
                 can_MsgTx.buf[5] = dtc_code & 0x00ff;
-                can1.write(can_MsgTx);
+                ecu_sim->send_frame(can_MsgTx);
             }
             break;
 
@@ -131,21 +131,21 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[0] = 0x05;
             can_MsgTx.buf[4] = (freeze_frame[frame_num].engine_rpm & 0xff00) >> 8;
             can_MsgTx.buf[5] = freeze_frame[frame_num].engine_rpm & 0x00ff;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case ENGINE_COOLANT_TEMP:  // 0x05 - Coolant temperature at time of DTC
             // Format: 1 byte, formula = A - 40 (degrees Celsius)
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[4] = freeze_frame[frame_num].coolant_temp;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case VEHICLE_SPEED:  // 0x0D - Vehicle speed at time of DTC
             // Format: 1 byte, formula = A (km/h)
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[4] = freeze_frame[frame_num].vehicle_speed;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case MAF_SENSOR:  // 0x10 - Mass airflow at time of DTC
@@ -153,24 +153,26 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[0] = 0x05;
             can_MsgTx.buf[4] = (freeze_frame[frame_num].maf_airflow & 0xff00) >> 8;
             can_MsgTx.buf[5] = freeze_frame[frame_num].maf_airflow & 0x00ff;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case O2_VOLTAGE:  // 0x14 - O2 sensor voltage at time of DTC
-            // Format: 2 bytes
+            // Format: 2 bytes, the layout of Mode 01 PID 14
             // A = voltage (0-255), formula = A * 0.005 volts
-            // B = short term fuel trim (not used here, 0xFF = N/A)
+            // B = short term fuel trim, 0xFF = this sensor is not used for trim
+            // The stored value is the 16-bit reading of the O2 pot: its high
+            // byte is the voltage byte (full scale = 1.275 V)
             can_MsgTx.buf[0] = 0x05;
-            can_MsgTx.buf[4] = freeze_frame[frame_num].o2_voltage & 0x00ff;
-            can_MsgTx.buf[5] = (freeze_frame[frame_num].o2_voltage & 0xff00) >> 8;
-            can1.write(can_MsgTx);
+            can_MsgTx.buf[4] = (freeze_frame[frame_num].o2_voltage & 0xff00) >> 8;
+            can_MsgTx.buf[5] = 0xFF;
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         case THROTTLE:  // 0x11 - Throttle position at time of DTC
             // Format: 1 byte, formula = A * 100 / 255 (percent)
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[4] = freeze_frame[frame_num].throttle_position;
-            can1.write(can_MsgTx);
+            ecu_sim->send_frame(can_MsgTx);
             break;
 
         default:

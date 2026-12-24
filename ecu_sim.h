@@ -45,14 +45,14 @@
  *   NOTE: Not available on CAN-based vehicles (2008+).
  *
  * Mode 06 (0x06) - On-Board Monitoring Test Results
- *   STATUS: NOT IMPLEMENTED
+ *   STATUS: IMPLEMENTED (six monitor IDs, engine ECU only)
  *   PURPOSE: Test results for continuously/non-continuously monitored systems.
- *   NOTE: Data format is manufacturer-specific.
+ *   NOTE: Which tests a monitor reports is manufacturer-specific.
  *
  * Mode 07 (0x07) - Pending DTCs (Current Drive Cycle)
- *   STATUS: NOT IMPLEMENTED
- *   PURPOSE: Access codes from first drive cycle after ECM reset.
- *   NOTE: Shows "pending" codes before they mature.
+ *   STATUS: IMPLEMENTED
+ *   PURPOSE: Access codes detected in the current or last driving cycle.
+ *   NOTE: The simulated fault is reported as pending and confirmed at once.
  *
  * Mode 08 (0x08) - Bidirectional Control
  *   STATUS: NOT IMPLEMENTED
@@ -65,16 +65,20 @@
  *   NOTE: Includes multi-frame ISO-TP protocol for long messages.
  *
  * Mode 10 (0x0A) - Permanent DTCs
- *   STATUS: NOT IMPLEMENTED
+ *   STATUS: IMPLEMENTED
  *   PURPOSE: DTCs that only module can clear after successful test.
- *   NOTE: Remains even after Mode 04 clear until self-test passes.
+ *   NOTE: Remain after a Mode 04 clear until the fault is taken away with SW1
+ *         or the board is powered off and on.
  */
 
 #define MODE1               0x01        // Current powertrain data (live emissions data)
 #define MODE2               0x02        // Freeze frame (emissions data when DTC set)
 #define MODE3               0x03        // Emissions-related DTCs ("P" codes)
 #define MODE4               0x04        // Clear emissions diagnostic information
+#define MODE6               0x06        // On-board monitoring test results
+#define MODE7               0x07        // Pending emissions-related DTCs
 #define MODE9               0x09        // Vehicle information (VIN, calibrations)
+#define MODEA               0x0A        // Permanent emissions-related DTCs
 
 /*
  * MODE 01 PID DEFINITIONS - Live Emissions Data
@@ -140,7 +144,18 @@
 #define MODE2_RESPONSE      0x42
 #define MODE3_RESPONSE      0x43
 #define MODE4_RESPONSE      0x44
+#define MODE6_RESPONSE      0x46
+#define MODE7_RESPONSE      0x47
 #define MODE9_RESPONSE      0x49
+#define MODEA_RESPONSE      0x4A
+
+// Negative response: 7F, the service that was asked for, a response code
+#define NEGATIVE_RESPONSE           0x7F
+#define NRC_SERVICE_NOT_SUPPORTED   0x11
+
+// The two DTCs of the simulated fault (set and taken away with SW1)
+#define SIM_DTC_1           0x0100      // P0100 - MAF circuit
+#define SIM_DTC_2           0x0200      // P0200 - injector circuit
 
 /*
  * MODE 09 PIDs - Vehicle Information
@@ -164,6 +179,7 @@
 #define PID_REQUEST         0x7DF       // Functional broadcast request
 #define PID_REQUEST_ENGINE  0x7E0       // Physical request to Engine ECU
 #define PID_REQUEST_TRANS   0x7E1       // Physical request to Transmission ECU
+#define PID_REQUEST_FPCM    0x7E3       // Physical request to Fuel Pump ECU (answers on 0x7EB)
 #define PID_REPLY_ENGINE    0x7E8       // Engine/Powertrain ECU response
 #define PID_REPLY_TRANS     0x7E9       // Transmission ECU response
 #define PID_REPLY_HYBRID    0x7EA       // Hybrid/Electric ECU response
@@ -206,13 +222,13 @@ typedef enum {
     ISOTP_IDLE,           // No transfer in progress
     ISOTP_WAIT_FC,        // Waiting for flow control after sending first frame
     ISOTP_SENDING_CF,     // Sending consecutive frames
-    ISOTP_WAIT_NEXT_FC,   // Waiting for next flow control (block size reached)
-    ISOTP_ERROR           // Transfer error/abort
+    ISOTP_WAIT_NEXT_FC    // Waiting for next flow control (block size reached)
 } isotp_state_t;
 
 /*
  * ISO-TP Transfer Context
- * Maintains state for ongoing multi-frame transfers
+ * State of one ECU's multi-frame answer. Each simulated ECU has its own, so
+ * the three send at the same time, each paced by its own flow control.
  */
 typedef struct {
     isotp_state_t state;          // Current transfer state
@@ -226,9 +242,12 @@ typedef struct {
     uint32_t last_frame_time;     // Timestamp of last frame sent
     uint32_t fc_wait_start;       // When we started waiting for FC
     uint16_t response_id;         // CAN ID to use for responses
-    uint8_t mode;                 // OBD mode being serviced
-    uint8_t pid;                  // PID being serviced
 } isotp_transfer_t;
+
+// The simulated ECUs: ECM (0x7E8), TCM (0x7E9), FPCM (0x7EB)
+#define ECU_COUNT           3
+// How long an ECU waits for a flow control frame before it drops its answer
+#define ISO_TP_FC_TIMEOUT   1000        // ms
 
 /*
  * ECU Data Structure
@@ -241,7 +260,12 @@ typedef struct{
         unsigned char vehicle_speed;      // Speed for emissions testing modes
         unsigned int maf_airflow;         // Mass Air Flow for fuel calculations
         unsigned int o2_voltage;          // O2 sensor for emissions feedback
-        unsigned char dtc;                // Diagnostic trouble code storage
+        unsigned char dtc;                // 1 = the fault is set: confirmed (Mode 03) and
+                                          // pending (Mode 07) DTCs stored, MIL on
+        unsigned char permanent_dtc;      // 1 = permanent DTCs stored (Mode 0A); Mode 04
+                                          // does not clear them
+        unsigned char cleared;            // 1 = service 04 was run since power-up: monitors
+                                          // not complete, warm-ups/distance since clear at 0
 }ecu_t;
 
 /*
@@ -262,21 +286,9 @@ typedef struct{
 
 extern ecu_t ecu;
 extern freeze_frame_t freeze_frame[2];  // Support 2 freeze frames
-extern isotp_transfer_t isotp_tx;        // ISO-TP transmit context
+extern isotp_transfer_t isotp_tx[ECU_COUNT];  // ISO-TP transmit context of each ECU
 
-// Queue for pending multi-ECU responses
-#define MAX_PENDING_TRANSFERS 3
-typedef struct {
-    uint8_t data[256];
-    uint16_t len;
-    uint16_t can_id;
-    uint8_t mode;
-    uint8_t pid;
-    bool pending;
-} pending_transfer_t;
-
-extern pending_transfer_t pending_transfers[MAX_PENDING_TRANSFERS];
-extern uint8_t pending_transfer_count;
+struct CAN_message_t;  // One CAN frame, defined in FlexCAN_T4.h
 
 class ecu_simClass
 {
@@ -287,12 +299,34 @@ class ecu_simClass
   uint8_t init(uint32_t baud);
   uint8_t update(void);
   void update_pots(void);
-  void isotp_init_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
-  void isotp_send_first_frame(void);
-  void isotp_handle_flow_control(uint8_t* data);
-  void isotp_send_consecutive_frame(void);
+
+  // ISO-TP sender (ISO 15765-2), one transfer per ECU at a time.
+  // The transfer context of the ECU that answers on reply_id (NULL: no such ECU)
+  isotp_transfer_t* isotp_context(uint16_t reply_id);
+  // Start a multi-frame answer of one ECU: send the first frame, then wait for
+  // flow control. Replaces an answer of that ECU that was not finished.
+  void isotp_start(const uint8_t* data, uint16_t len, uint16_t reply_id);
+  // Flow control frame from the tester, received on an ECU's request id
+  void isotp_handle_flow_control(uint16_t request_id, const uint8_t* data);
+  void isotp_send_consecutive_frame(isotp_transfer_t& tx);
+  // Called from update(): timeouts and consecutive frames of all ECUs
   void isotp_process_transfers(void);
-  bool isotp_queue_transfer(uint8_t* data, uint16_t len, uint16_t can_id, uint8_t mode, uint8_t pid);
+
+  // Addressing (ISO 15765-4). A functional request (0x7DF) addresses every
+  // ECU, a physical request (0x7E0, 0x7E1, 0x7E3) only the ECU that answers
+  // on request id + 8. True when the ECU answering on `reply_id` is
+  // addressed by the request being handled.
+  bool addressed(uint16_t reply_id);
+  // Put one single-frame answer (frame.id = the ECU's reply id) on the bus.
+  // Nothing is sent when that ECU is not addressed by the request.
+  void send_frame(const CAN_message_t& frame);
+  // Send one complete response message (response id first) from one ECU:
+  // a single frame up to 7 bytes, an ISO-TP multi-frame transfer above that.
+  // Nothing is sent when that ECU is not addressed by the request.
+  void send_response(const uint8_t* data, uint16_t len, uint16_t can_id);
+  // Engine ECU answer of Mode 03, 07 and 0A: response id, number of DTCs,
+  // then the two DTCs of the simulated fault when `stored` is true.
+  void send_dtc_report(uint8_t response_id, bool stored);
 
 private:
   

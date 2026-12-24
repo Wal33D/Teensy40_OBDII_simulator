@@ -18,6 +18,9 @@
 #include "modes/mode_02.cpp"  // Freeze Frame Data
 #include "modes/mode_03.cpp"  // Request Emissions DTCs
 #include "modes/mode_04.cpp"  // Clear Emissions Diagnostic Info
+#include "modes/mode_06.cpp"  // On-Board Monitoring Test Results
+#include "modes/mode_07.cpp"  // Pending Emissions DTCs
 #include "modes/mode_09.cpp"  // Vehicle Information
+#include "modes/mode_0A.cpp"  // Permanent Emissions DTCs
 
 #endif // MODE_INCLUDES_H

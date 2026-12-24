@@ -24,6 +24,7 @@ inline uint32_t now_ms = 0;          // what millis() returns
 inline int analog_raw[32] = {0};     // what analogRead(pin) returns (0..1023)
 inline uint8_t pin_level[64] = {0};  // last digitalWrite() per pin
 inline bool button_press[64] = {0};  // one pending press per pin, read by Bounce
+inline long random_offset = 0;       // random(low, high) returns low + this (at most high - 1)
 
 }  // namespace fake
 
@@ -35,8 +36,13 @@ inline void digitalWrite(int pin, int level) { fake::pin_level[pin] = (uint8_t)l
 inline void digitalToggle(int pin) { fake::pin_level[pin] ^= 1; }
 inline int analogRead(int pin) { return fake::analog_raw[pin]; }
 
-// Deterministic: always the low end of the range, so replies are repeatable.
-inline long random(long low, long) { return low; }
+// Deterministic: the low end of the range, so replies are repeatable. A test
+// picks another value with fake::random_offset, e.g. the driving state that
+// random(0, 5) selects.
+inline long random(long low, long high) {
+    long value = low + fake::random_offset;
+    return value < high ? value : high - 1;
+}
 
 inline long map(long x, long in_min, long in_max, long out_min, long out_max) {
     return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;

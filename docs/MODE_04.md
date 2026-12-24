@@ -41,7 +41,7 @@ When Mode 04 is executed, the following data is comprehensively reset:
 - **Timestamp Data**: Operating condition snapshots when faults occurred are removed
 
 ### 4. Emissions Monitor Status
-- **Monitor Readiness**: All continuous and non-continuous monitors reset to "not ready" state
+- **Monitor Readiness**: The non-continuous monitors (catalyst, EVAP, O2 sensor, O2 heater, EGR) reset to "not complete"; on a spark ignition engine misfire, fuel system and components keep reporting complete
 - **Monitor Test Results**: Stored test results from Mode 06 are cleared
 - **Completion Status**: Monitors must re-run their self-tests during drive cycles
 - **Drive Cycle Counters**: Warm-up cycles and similar counters may be reset (implementation-dependent)
@@ -234,7 +234,8 @@ The Teensy 4.0 simulator implements Mode 04 according to OBD-II standards:
 ### Cleared Data Elements
 
 ```cpp
-// Clear diagnostic trouble codes
+// Clear the confirmed (Mode 03) and pending (Mode 07) trouble codes;
+// permanent DTCs (Mode 0A) stay
 ecu.dtc = false;
 
 // Turn off MIL (Check Engine Light)
@@ -243,21 +244,36 @@ digitalWrite(LED_red, LOW);
 // Clear both freeze frames
 freeze_frame[0].data_stored = false;
 freeze_frame[1].data_stored = false;
+
+// Readiness and the "since clear" counters start again
+ecu.cleared = 1;
 ```
+
+What a scan tool reads after the clear, until the board is powered off and on:
+
+| Request | Before | After Mode 04 |
+|---------|--------|---------------|
+| `01 01` monitor status | `41 01 00 07 E5 00` | `41 01 00 07 E5 E5` (five monitors not complete) |
+| `01 41` this drive cycle | `41 41 00 05 E4 24` | `41 41 00 05 E4 E4` |
+| `01 30` warm-ups since clear | `41 30 FF` | `41 30 00` |
+| `01 31` distance since clear | `41 31 FF FF` | `41 31 00 00` |
+| `03` / `07` | codes while the fault is set | `43 00` / `47 00` |
+| `0A` permanent codes | codes while the fault is set | unchanged |
+| `06 xx` test results | values and limits | all `00 00` |
 
 ### Response Behavior
 
 - **CAN ID**: Responds on 0x7E8 (Engine ECU)
 - **Response Time**: Immediate (< 10ms typical)
 - **Format**: Standard single-frame positive response (0x44)
-- **Multiple ECUs**: Single ECU simulation (only engine ECU responds)
+- **Multiple ECUs**: Only the engine ECU has this service. A Mode 04 sent to the transmission or fuel pump ECU on its own id (7E1, 7E3) is refused with `7F 04 11` and clears nothing
 
 ### Simulator-Specific Notes
 
-1. **Limited Monitor Support**: Basic monitor status implementation (full drive cycle logic not simulated)
-2. **Single ECU**: Only engine ECU simulated (no transmission, hybrid, or chassis ECUs)
-3. **Simplified DTC Storage**: Binary DTC flag vs. full DTC management system
-4. **No Permanent Codes**: Mode 10 (permanent DTCs) not implemented
+1. **No Drive Cycle**: The monitors do not complete again after a clear; power the board off and on to get the "all complete" state back
+2. **One ECU With Codes**: The transmission and fuel pump ECUs store no DTCs
+3. **Simplified DTC Storage**: One fault with two codes, set and taken away with SW1
+4. **Permanent Codes**: Kept through Mode 04 (see Mode 0A), but not through a power cycle
 
 ## Usage Examples
 
@@ -355,16 +371,16 @@ Typical professional technician workflow:
 ```
 1. Diagnose fault using Mode 03 (Read DTCs)
    Request:  7DF: 01 03 00 00 00 00 00 00
-   Response: 7E8: 06 43 02 01 18 01 30 00
-             (2 DTCs: P0118, P0130)
+   Response: 7E8: 06 43 02 01 00 02 00 00
+             (2 DTCs: P0100, P0200)
 
 2. Retrieve freeze frame data (Mode 02)
    Request:  7DF: 02 02 00 00 00 00 00 00
    Response: 7E8: [freeze frame data for DTC]
 
 3. Perform repairs
-   - Replace coolant temperature sensor (P0118)
-   - Replace O2 sensor (P0130)
+   - Repair the mass air flow sensor circuit (P0100)
+   - Repair the injector circuit (P0200)
 
 4. Clear codes with Mode 04
    Request:  7DF: 01 04 00 00 00 00 00 00

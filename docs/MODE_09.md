@@ -101,13 +101,24 @@ Bytes 3-7: 0x00 (padding)
 
 **Implementation Detail:**
 ```cpp
-// This simulator expects FC from tester after sending FF
-if((can_MsgRx.buf[0] & 0xF0) == ISO_TP_FLOW_CONTROL) {
-    uint8_t fs = can_MsgRx.buf[0] & 0x0F;
-    if(fs == 0) {  // Continue to send
-        isotp_tx.block_size = can_MsgRx.buf[1];
-        isotp_tx.st_min = can_MsgRx.buf[2];
-        isotp_tx.state = ISOTP_SENDING_CF;
+// ecu_sim.cpp: flow control arrives on the request id of one ECU
+// (7E0 = ECM, 7E1 = TCM, 7E3 = FPCM) and paces that ECU's answer only
+void ecu_simClass::isotp_handle_flow_control(uint16_t request_id, const uint8_t* data) {
+    isotp_transfer_t* tx = isotp_context(request_id + 8);
+    if(tx == NULL || (tx->state != ISOTP_WAIT_FC && tx->state != ISOTP_WAIT_NEXT_FC)) {
+        return;  // No such ECU, or it is not waiting for flow control
+    }
+
+    uint8_t fs = data[0] & 0x0F;  // Flow Status
+    if(fs == FC_CONTINUE) {            // 0: continue to send
+        tx->block_size = data[1];
+        tx->st_min = data[2];
+        tx->blocks_sent = 0;
+        tx->state = ISOTP_SENDING_CF;
+    } else if(fs == FC_WAIT) {         // 1: keep waiting, the 1 s timeout starts again
+        tx->fc_wait_start = millis();
+    } else {                           // 2 (overflow): the answer is dropped
+        tx->state = ISOTP_IDLE;
     }
 }
 ```
@@ -266,8 +277,6 @@ Frame 3 (CF): 7E8: 22 42 31 35 38 31 34 34
 **Implementation:**
 ```cpp
 case VIN_REQUEST:  // 0x02
-    if(isotp_tx.state != ISOTP_IDLE) break;
-
     uint8_t vin_data[20];
     vin_data[0] = MODE9_RESPONSE;  // 0x49
     vin_data[1] = VIN_REQUEST;     // 0x02
@@ -278,8 +287,8 @@ case VIN_REQUEST:  // 0x02
         vin_data[i+3] = vin[i];
     }
 
-    ecu_sim->isotp_init_transfer(vin_data, 20, PID_REPLY_ENGINE, MODE9, VIN_REQUEST);
-    ecu_sim->isotp_send_first_frame();
+    // First frame now, the rest after the tester's flow control
+    ecu_sim->send_response(vin_data, 20, PID_REPLY_ENGINE);
     break;
 ```
 
@@ -347,8 +356,6 @@ Frame 3 (CF): 7E8: 22 31 39 30 31 37 30 00
 **Implementation:**
 ```cpp
 case CAL_ID_REQUEST:  // 0x04
-    if(isotp_tx.state != ISOTP_IDLE) break;
-
     uint8_t cal_data[19];
     cal_data[0] = MODE9_RESPONSE;   // 0x49
     cal_data[1] = CAL_ID_REQUEST;   // 0x04
@@ -359,8 +366,8 @@ case CAL_ID_REQUEST:  // 0x04
         cal_data[i+3] = cal_id[i];
     }
 
-    ecu_sim->isotp_init_transfer(cal_data, 19, PID_REPLY_ENGINE, MODE9, CAL_ID_REQUEST);
-    ecu_sim->isotp_send_first_frame();
+    // On 7DF the TCM (7E9) and FPCM (7EB) send their own IDs the same way
+    ecu_sim->send_response(cal_data, 19, PID_REPLY_ENGINE);
     break;
 ```
 
@@ -531,8 +538,6 @@ Frame 7 (CF): 7E8: 26 00 00 00 00 00 00 00  # CF #6 (2 data bytes, then padding)
 **Implementation:**
 ```cpp
 case PERF_TRACK_REQUEST:  // 0x08
-    if(isotp_tx.state != ISOTP_IDLE) break;
-
     uint8_t perf_data[43];
     perf_data[0] = MODE9_RESPONSE;      // 0x49
     perf_data[1] = PERF_TRACK_REQUEST;  // 0x08
@@ -551,8 +556,8 @@ case PERF_TRACK_REQUEST:  // 0x08
         perf_data[i+3] = iumpr_values[i];
     }
 
-    ecu_sim->isotp_init_transfer(perf_data, 43, PID_REPLY_ENGINE, MODE9, PERF_TRACK_REQUEST);
-    ecu_sim->isotp_send_first_frame();
+    // Engine ECU only; dropped when the request was sent to another ECU
+    ecu_sim->send_response(perf_data, 43, PID_REPLY_ENGINE);
     break;
 ```
 
@@ -627,8 +632,6 @@ Frame 4 (CF): 7E8: 23 6C 00 00 00 00 00 00
 **Implementation:**
 ```cpp
 case ECU_NAME_REQUEST:  // 0x0A
-    if(isotp_tx.state != ISOTP_IDLE) break;
-
     uint8_t name_data[23];
     name_data[0] = MODE9_RESPONSE;     // 0x49
     name_data[1] = ECU_NAME_REQUEST;   // 0x0A
@@ -648,8 +651,8 @@ case ECU_NAME_REQUEST:  // 0x0A
     name_data[21] = 0x00;  // Null terminator
     name_data[22] = 0x00;  // Padding
 
-    ecu_sim->isotp_init_transfer(name_data, 23, PID_REPLY_ENGINE, MODE9, ECU_NAME_REQUEST);
-    ecu_sim->isotp_send_first_frame();
+    // On 7DF the TCM (7E9) and FPCM (7EB) send their own names the same way
+    ecu_sim->send_response(name_data, 23, PID_REPLY_ENGINE);
     break;
 ```
 
@@ -735,33 +738,44 @@ When a diagnostic tester sends a **functional (broadcast) request** to address `
 ```
 7E8: 06 49 00 55 40 10 00 00    # Engine ECU: Supports 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
      (5ms delay)
-7E9: 06 49 00 14 40 00 00 00    # Transmission ECU: Supports 0x02, 0x04
+7E9: 06 49 00 54 40 00 00 00    # Transmission ECU: Supports 0x02, 0x04, 0x06, 0x0A
+     (5ms delay)
+7EB: 06 49 00 54 40 00 00 00    # Fuel pump ECU: Supports 0x02, 0x04, 0x06, 0x0A
 ```
 
 ### Response Timing
 
-To prevent CAN bus collisions, ECUs stagger their responses:
+For the single-frame answers (PID 0x00, CVN) the handler sends the three ECUs' frames 5 ms apart:
 
 ```cpp
 // Engine ECU response
-can1.write(can_MsgTx);
+ecu_sim->send_frame(can_MsgTx);
 
 // Small delay before transmission ECU responds
 delay(5);  // 5ms separation
 
 // Transmission ECU response
 can_MsgTx.id = PID_REPLY_TRANS;
-can1.write(can_MsgTx);
+ecu_sim->send_frame(can_MsgTx);
 ```
 
-**Why Stagger?**
-- Multiple simultaneous transmissions cause bus arbitration conflicts
-- 5ms delay ensures clean separation
-- Realistic behavior matches actual vehicle ECUs
+For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-TP transfer. All three first frames go out at once, and each ECU then waits for the flow control frame sent to it:
+
+```
+7DF: 02 09 04 00 00 00 00 00    # Calibration IDs, all ECUs
+7E8: 10 13 49 04 01 ...         # First frame, engine ECU
+7E9: 10 13 49 04 01 ...         # First frame, transmission ECU
+7EB: 10 13 49 04 01 ...         # First frame, fuel pump ECU
+7E0: 30 00 00 ...               # Flow control for 7E8 -> 7E8 sends 21 .., 22 ..
+7E1: 30 00 00 ...               # Flow control for 7E9 -> 7E9 sends 21 .., 22 ..
+7E3: 30 00 00 ...               # Flow control for 7EB -> 7EB sends 21 .., 22 ..
+```
+
+An ECU that gets no flow control within 1 second drops its answer without sending anything more. A new request ends the answers the ECUs it addresses were still sending.
 
 ### Physical Addressing
 
-Scan tools can also query specific ECUs using **physical addresses**:
+Scan tools can also query specific ECUs using **physical addresses**. Only the ECU that is addressed answers:
 
 ```
 7E0: 02 09 02 00 00 00 00 00    # Request VIN from Engine ECU only
@@ -771,7 +785,17 @@ Scan tools can also query specific ECUs using **physical addresses**:
 **Physical Address Mapping:**
 - `0x7E0` → `0x7E8` (Engine ECU)
 - `0x7E1` → `0x7E9` (Transmission ECU)
-- `0x7E2` → `0x7EA` (Hybrid ECU)
+- `0x7E3` → `0x7EB` (Fuel pump ECU)
+
+`send_frame()` and `send_response()` in `ecu_sim.cpp` drop the answers of ECUs the request was not sent to. What each ECU answers on its own id:
+
+| Request to | Services | Anything else |
+|------------|----------|---------------|
+| `0x7E0` engine | 01, 02, 03, 04, 06, 07, 09, 0A | `7F <service> 11` from 7E8 |
+| `0x7E1` transmission | 01 (PIDs 00, 04, 05, 20, 40), 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7E9 |
+| `0x7E3` fuel pump | 09 (00, 02, 04, 06, 0A) | `7F <service> 11` from 7EB |
+
+A PID or InfoType the addressed ECU does not have gets no answer, as on `0x7DF`.
 
 ---
 
@@ -779,15 +803,14 @@ Scan tools can also query specific ECUs using **physical addresses**:
 
 ### Flow Control State Machine
 
-The simulator implements a complete ISO-TP state machine for managing flow control:
+Each of the three ECUs has its own transfer context (`isotp_tx[0..2]` for 7E8, 7E9, 7EB) with this state:
 
 ```cpp
 typedef enum {
     ISOTP_IDLE,           // No transfer in progress
     ISOTP_WAIT_FC,        // Waiting for flow control after FF
     ISOTP_SENDING_CF,     // Sending consecutive frames
-    ISOTP_WAIT_NEXT_FC,   // Waiting for FC (block size reached)
-    ISOTP_ERROR           // Transfer error/abort
+    ISOTP_WAIT_NEXT_FC    // Waiting for FC (block size reached)
 } isotp_state_t;
 ```
 
@@ -795,36 +818,31 @@ typedef enum {
 
 **1. Initiating Transfer:**
 ```cpp
-ecu_sim->isotp_init_transfer(data, len, can_id, mode, pid);
-ecu_sim->isotp_send_first_frame();
-// State: ISOTP_IDLE → ISOTP_WAIT_FC
+// A handler hands over the complete message; above 7 bytes this sends the
+// first frame of that ECU and waits for flow control
+ecu_sim->send_response(data, len, reply_id);
+// State of that ECU: ISOTP_IDLE → ISOTP_WAIT_FC
 ```
 
-**2. Receiving Flow Control:**
-```cpp
-void isotp_handle_flow_control(uint8_t* data) {
-    uint8_t fs = data[0] & 0x0F;  // Flow Status
+**2. Receiving Flow Control** (on the ECU's request id, see the code under "Flow Control (FC)"):
 
-    if(fs == 0) {  // Continue to send
-        isotp_tx.block_size = data[1];
-        isotp_tx.st_min = data[2];
-        isotp_tx.state = ISOTP_SENDING_CF;
-        // State: ISOTP_WAIT_FC → ISOTP_SENDING_CF
-    }
-}
-```
+| Flow status | Effect on the ECU it is sent to |
+|-------------|---------------------------------|
+| `30` continue | block size and STmin taken over, `ISOTP_WAIT_FC` → `ISOTP_SENDING_CF` |
+| `31` wait | keeps waiting; the 1 s timeout starts again |
+| `32` overflow | the answer is dropped, → `ISOTP_IDLE`; the next request is answered normally |
 
 **3. Sending Consecutive Frames:**
 ```cpp
-void isotp_send_consecutive_frame(void) {
+void isotp_send_consecutive_frame(isotp_transfer_t& tx) {
     // Send CF frame
-    isotp_tx.offset += bytes_sent;
-    isotp_tx.blocks_sent++;
+    tx.offset += bytes_sent;
+    tx.blocks_sent++;
 
-    if(isotp_tx.offset >= isotp_tx.total_len) {
-        isotp_tx.state = ISOTP_IDLE;  // Transfer complete
+    if(tx.offset >= tx.total_len) {
+        tx.state = ISOTP_IDLE;  // Transfer complete
     } else if(block_size_reached) {
-        isotp_tx.state = ISOTP_WAIT_NEXT_FC;  // Need another FC
+        tx.state = ISOTP_WAIT_NEXT_FC;  // Need another FC
     }
 }
 ```
@@ -855,18 +873,18 @@ ECU:    23 ...      # CF #3
 
 **Flow Control Timeout (N_Bs):**
 ```cpp
-// Check if waiting too long for FC
-if((isotp_tx.state == ISOTP_WAIT_FC) &&
-   (millis() - isotp_tx.fc_wait_start) > 1000) {
-    isotp_tx.state = ISOTP_IDLE;  // Abort transfer
+// For each ECU: waiting too long for FC (also between blocks)
+if((tx.state == ISOTP_WAIT_FC || tx.state == ISOTP_WAIT_NEXT_FC) &&
+   (millis() - tx.fc_wait_start) > ISO_TP_FC_TIMEOUT) {  // 1000 ms
+    tx.state = ISOTP_IDLE;  // Drop the answer
 }
 ```
 
 **Separation Time (STmin):**
 ```cpp
 // Check timing requirement before sending next CF
-uint32_t elapsed = millis() - isotp_tx.last_frame_time;
-if(elapsed < isotp_tx.st_min) {
+uint32_t elapsed = millis() - tx.last_frame_time;
+if(elapsed < required_delay) {  // STmin from the flow control frame
     return;  // Not time yet, wait longer
 }
 ```

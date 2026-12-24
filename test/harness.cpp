@@ -17,10 +17,9 @@ void sim_reset() {
     memset(fake::analog_raw, 0, sizeof(fake::analog_raw));
     memset(fake::pin_level, 0, sizeof(fake::pin_level));
     memset(fake::button_press, 0, sizeof(fake::button_press));
+    fake::random_offset = 0;
 
-    memset(&isotp_tx, 0, sizeof(isotp_tx));  // state 0 = ISOTP_IDLE
-    memset(pending_transfers, 0, sizeof(pending_transfers));
-    pending_transfer_count = 0;
+    memset(isotp_tx, 0, sizeof(isotp_tx));  // state 0 = ISOTP_IDLE, for every ECU
 
     ecu_sim.init(500000);
 }

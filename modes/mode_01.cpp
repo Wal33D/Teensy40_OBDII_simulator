@@ -31,6 +31,21 @@ extern freeze_frame_t freeze_frame[2];
 #define MODE_01_MAX_PIDS 6
 #define MODE_01_MSG_SIZE (1 + MODE_01_MAX_PIDS * 5)  // 0x41 + 6 x (PID + up to 4 data bytes)
 
+/*
+ * Non-continuous monitors of this (spark ignition) engine, as bits of
+ * PID 01 / PID 41 bytes C and D:
+ *   bit 0 catalyst, bit 1 heated catalyst, bit 2 evaporative system,
+ *   bit 3 secondary air, bit 4 A/C refrigerant, bit 5 oxygen sensor,
+ *   bit 6 oxygen sensor heater, bit 7 EGR/VVT
+ * 0xE5 = catalyst, EVAP, O2 sensor, O2 sensor heater, EGR/VVT: the monitors
+ * that have counters in Mode 09 InfoType 08, plus the heater of the O2 sensors.
+ */
+#define MODE_01_MONITORS        0xE5
+// Enabled this driving cycle (PID 41 byte C): all of them except the catalyst
+#define MODE_01_MONITORS_CYCLE  0xE4
+// Not complete this driving cycle (PID 41 byte D): EVAP and O2 sensor
+#define MODE_01_CYCLE_OPEN      0x24
+
 static bool mode_01_collecting = false;
 static uint8_t mode_01_ecm_msg[MODE_01_MSG_SIZE];  // Engine ECU (0x7E8)
 static uint8_t mode_01_tcm_msg[MODE_01_MSG_SIZE];  // Transmission ECU (0x7E9)
@@ -42,9 +57,9 @@ static uint8_t mode_01_tcm_len = 0;
  * Normal case: straight onto the bus. During a multi-PID request: append
  * PID + data to the message of the ECU the answer belongs to.
  */
-static void mode_01_send(CAN_message_t& msg) {
+static void mode_01_send(CAN_message_t& msg, ecu_simClass* ecu_sim) {
     if (!mode_01_collecting) {
-        can1.write(msg);
+        ecu_sim->send_frame(msg);  // Dropped when this ECU was not asked (physical request)
         return;
     }
 
@@ -97,8 +112,13 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
         // All ECUs respond to supported PID requests
         sendEngineResponse = true;
         sendTransResponse = true;
+    } else if(can_MsgRx.buf[2] == CALCULATED_LOAD || can_MsgRx.buf[2] == ENGINE_COOLANT_TEMP) {
+        // The two data PIDs the transmission ECU claims in its PID 00 bitmap
+        // (0x18 = PIDs 04 and 05): both ECUs answer, with the same value
+        sendEngineResponse = true;
+        sendTransResponse = true;
     } else {
-        // Engine ECU handles most PIDs
+        // Engine ECU handles all other PIDs
         sendEngineResponse = true;
     }
 
@@ -147,7 +167,9 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             case BRAKING:
                 // Braking: decreasing RPM and speed
                 if(currentRPM > 0x0990) currentRPM -= 0x50;  // Decrease RPM
-                if(currentSpeed > 0) currentSpeed -= 3;       // Decrease speed
+                // Decrease speed, stopping at 0: currentSpeed is unsigned, so
+                // 1 - 3 or 2 - 3 would wrap around to 254 / 255 km/h
+                currentSpeed = (currentSpeed > 3) ? currentSpeed - 3 : 0;
                 currentLoad = 0x20;                           // Low load
                 currentThrottle = 0x00;                       // 0% throttle
                 break;
@@ -174,18 +196,18 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[4] = 0xBF;  // PIDs 09,0B,0C,0D,0E,0F,10 (bit 0 = PID 10, MAF)
                 can_MsgTx.buf[5] = 0xB8;  // PIDs 11,13,14,15 (added PID 14 support)
                 can_MsgTx.buf[6] = 0x93;  // PIDs 19,1C,1F, PID 20
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             if(sendTransResponse) {
                 delay(5);  // Small delay between ECU responses
                 can_MsgTx.id = PID_REPLY_TRANS;
                 can_MsgTx.buf[0] = 0x06;
                 can_MsgTx.buf[2] = PID_SUPPORTED;
-                can_MsgTx.buf[3] = 0x18;  // Trans supports fewer PIDs
+                can_MsgTx.buf[3] = 0x18;  // Trans supports PIDs 04 and 05 only
                 can_MsgTx.buf[4] = 0x00;
                 can_MsgTx.buf[5] = 0x00;
                 can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             break;
 
@@ -198,7 +220,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[4] = 0x07;
                 can_MsgTx.buf[5] = 0xF1;
                 can_MsgTx.buf[6] = 0x19;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             if(sendTransResponse) {
                 delay(5);
@@ -209,7 +231,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[4] = 0x00;
                 can_MsgTx.buf[5] = 0x00;
                 can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             break;
 
@@ -222,7 +244,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[4] = 0xD0;
                 can_MsgTx.buf[5] = 0x85;
                 can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             if(sendTransResponse) {
                 delay(5);
@@ -233,7 +255,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[4] = 0x00;
                 can_MsgTx.buf[5] = 0x00;
                 can_MsgTx.buf[6] = 0x00;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             break;
 
@@ -243,18 +265,17 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = MONITOR_STATUS;
             if(ecu.dtc == 1) can_MsgTx.buf[3] = 0x82;  // MIL ON (bit 7 set) if DTC present
                 else can_MsgTx.buf[3] = 0x00;          // MIL OFF if no DTC
-            can_MsgTx.buf[4] = 0x07;  // Tests available: Misfire, Fuel, Components
-            // Readiness status byte: bit=1 means NOT COMPLETE
-            // Per OBD-II standard: A monitor is "Ready" if it has completed AT LEAST ONCE
-            // IUMPR ratio is for EPA regulatory tracking, NOT readiness determination
-            // All monitors have >0 completions, so all are READY:
-            // Bit 0: Catalyst (0=READY, 131,070 completions)
-            // Bit 2: EVAP (0=READY, 1 completion - low ratio but HAS run!)
-            // Bit 5: O2 Sensor (0=READY, 6,670 completions)
-            // Bit 7: EGR (0=READY, 45,601 completions)
-            can_MsgTx.buf[5] = 0x00;  // All monitors ready (all bits = 0)
-            can_MsgTx.buf[6] = 0x00;
-            mode_01_send(can_MsgTx);
+            // Byte B: continuous monitors. Bits 0-2 = supported (misfire, fuel
+            // system, components), bits 4-6 = not complete. On a spark ignition
+            // engine these three always report complete, also after a clear.
+            can_MsgTx.buf[4] = 0x07;
+            // Byte C: non-continuous monitors SUPPORTED (1 = the car has it).
+            // Byte D: the same bits, 1 = NOT COMPLETE since the codes were cleared.
+            // Complete (0) until Mode 04 is run; after that every supported
+            // monitor is not complete until the board is powered off and on.
+            can_MsgTx.buf[5] = MODE_01_MONITORS;
+            can_MsgTx.buf[6] = ecu.cleared ? MODE_01_MONITORS : 0x00;
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case FUEL_SYSTEM_STATUS:  // 0x03
@@ -263,7 +284,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = FUEL_SYSTEM_STATUS;
             can_MsgTx.buf[3] = 0x02;  // From Mercedes: 0200
             can_MsgTx.buf[4] = 0x00;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case CALCULATED_LOAD:  // 0x04
@@ -271,7 +292,12 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = CALCULATED_LOAD;
             can_MsgTx.buf[3] = currentLoad;  // Dynamic load value
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
+            if(sendTransResponse) {
+                delay(5);  // Small delay between ECU responses
+                can_MsgTx.id = PID_REPLY_TRANS;  // Same engine load, seen by the transmission ECU
+                mode_01_send(can_MsgTx, ecu_sim);
+            }
             break;
 
         case ENGINE_COOLANT_TEMP:  // 0x05
@@ -279,7 +305,12 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = ENGINE_COOLANT_TEMP;
             can_MsgTx.buf[3] = 0x87;  // From Mercedes: 95°C (0x87)
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
+            if(sendTransResponse) {
+                delay(5);  // Small delay between ECU responses
+                can_MsgTx.id = PID_REPLY_TRANS;  // Same coolant temperature from the transmission ECU
+                mode_01_send(can_MsgTx, ecu_sim);
+            }
             break;
 
         case SHORT_FUEL_TRIM_1:  // 0x06
@@ -287,7 +318,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = SHORT_FUEL_TRIM_1;
             can_MsgTx.buf[3] = 0x7F;  // From Mercedes: -0.8%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case LONG_FUEL_TRIM_1:  // 0x07
@@ -295,7 +326,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = LONG_FUEL_TRIM_1;
             can_MsgTx.buf[3] = 0x83;  // From Mercedes: 2.3%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case SHORT_FUEL_TRIM_2:  // 0x08
@@ -303,7 +334,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = SHORT_FUEL_TRIM_2;
             can_MsgTx.buf[3] = 0x7F;  // From Mercedes: -0.8%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case LONG_FUEL_TRIM_2:  // 0x09
@@ -311,7 +342,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = LONG_FUEL_TRIM_2;
             can_MsgTx.buf[3] = 0x7B;  // From Mercedes: -3.9%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case INTAKE_PRESSURE:  // 0x0B
@@ -319,7 +350,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = INTAKE_PRESSURE;
             can_MsgTx.buf[3] = 0x21;  // From Mercedes: 33 kPa
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case ENGINE_RPM:  // 0x0C
@@ -328,7 +359,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = ENGINE_RPM;
             can_MsgTx.buf[3] = (currentRPM >> 8) & 0xFF;
             can_MsgTx.buf[4] = currentRPM & 0xFF;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case VEHICLE_SPEED:  // 0x0D
@@ -336,7 +367,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = VEHICLE_SPEED;
             can_MsgTx.buf[3] = currentSpeed;  // Dynamic speed value
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case TIMING_ADVANCE:  // 0x0E
@@ -344,7 +375,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = TIMING_ADVANCE;
             can_MsgTx.buf[3] = 0x8C;  // From Mercedes: 6.0°
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case INTAKE_AIR_TEMP:  // 0x0F
@@ -352,7 +383,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = INTAKE_AIR_TEMP;
             can_MsgTx.buf[3] = 0x65;  // From Mercedes: 61°C
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case MAF_SENSOR:  // 0x10
@@ -364,7 +395,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 can_MsgTx.buf[2] = MAF_SENSOR;
                 can_MsgTx.buf[3] = (maf_value >> 8) & 0xFF;
                 can_MsgTx.buf[4] = maf_value & 0xFF;
-                mode_01_send(can_MsgTx);
+                mode_01_send(can_MsgTx, ecu_sim);
             }
             break;
 
@@ -373,7 +404,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = THROTTLE;
             can_MsgTx.buf[3] = currentThrottle;  // Dynamic throttle value
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_SENSORS_PRESENT:  // 0x13
@@ -381,7 +412,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = O2_SENSORS_PRESENT;
             can_MsgTx.buf[3] = 0x33;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_VOLTAGE:  // 0x14 - Oxygen Sensor 1 Bank 1 (simple voltage)
@@ -390,7 +421,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = O2_VOLTAGE;
             can_MsgTx.buf[3] = o2_voltage;  // Dynamic O2 voltage (0.35-0.55V)
             can_MsgTx.buf[4] = 0xFF;        // STFT not used in this PID format
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_SENSOR_2_B1:  // 0x15
@@ -399,7 +430,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = O2_SENSOR_2_B1;
             can_MsgTx.buf[3] = o2_voltage;  // Dynamic O2 voltage
             can_MsgTx.buf[4] = 0xFF;        // Not used for trim
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_SENSOR_2_B2:  // 0x19
@@ -408,7 +439,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = O2_SENSOR_2_B2;
             can_MsgTx.buf[3] = o2_voltage + 5;  // Slightly different for Bank 2
             can_MsgTx.buf[4] = 0xFF;            // Not used for trim
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case OBD_STANDARD:  // 0x1C
@@ -416,7 +447,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = OBD_STANDARD;
             can_MsgTx.buf[3] = 0x03;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case ENGINE_RUN_TIME:  // 0x1F
@@ -425,7 +456,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = ENGINE_RUN_TIME;
             can_MsgTx.buf[3] = 0x2A;  // From Mercedes: 10926 sec
             can_MsgTx.buf[4] = 0xAE;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case DISTANCE_WITH_MIL:  // 0x21
@@ -434,7 +465,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = DISTANCE_WITH_MIL;
             can_MsgTx.buf[3] = 0x00;  // From Mercedes: 0 km
             can_MsgTx.buf[4] = 0x00;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case FUEL_RAIL_PRESSURE:  // 0x23
@@ -445,7 +476,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             // Target: ~400 kPa (typical gasoline direct injection)
             can_MsgTx.buf[3] = 0x00;  // 40 decimal = 400 kPa (realistic for GDI)
             can_MsgTx.buf[4] = 0x28;  // 0x0028 = 40 × 10 = 400 kPa
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case EVAP_PURGE:  // 0x2E
@@ -453,7 +484,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = EVAP_PURGE;
             can_MsgTx.buf[3] = 0x79;  // From Mercedes: 47.5%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case FUEL_LEVEL:  // 0x2F
@@ -461,24 +492,26 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = FUEL_LEVEL;
             can_MsgTx.buf[3] = 0x39;  // From Mercedes: 22.4%
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case WARM_UPS:  // 0x30
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = WARM_UPS;
-            can_MsgTx.buf[3] = 0xFF;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            // From Mercedes: 255 (the counter stops there); 0 after Mode 04
+            can_MsgTx.buf[3] = ecu.cleared ? 0x00 : 0xFF;
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case DISTANCE_SINCE_CLR:  // 0x31
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = DISTANCE_SINCE_CLR;
-            can_MsgTx.buf[3] = 0xFF;  // From Mercedes: 65535 km
-            can_MsgTx.buf[4] = 0xFF;
-            mode_01_send(can_MsgTx);
+            // From Mercedes: 65535 km (the counter stops there); 0 km after Mode 04
+            can_MsgTx.buf[3] = ecu.cleared ? 0x00 : 0xFF;
+            can_MsgTx.buf[4] = ecu.cleared ? 0x00 : 0xFF;
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case EVAP_VAPOR_PRESS:  // 0x32
@@ -487,7 +520,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = EVAP_VAPOR_PRESS;
             can_MsgTx.buf[3] = 0xFD;  // From Mercedes
             can_MsgTx.buf[4] = 0xDD;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case BAROMETRIC_PRESS:  // 0x33
@@ -495,7 +528,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = BAROMETRIC_PRESS;
             can_MsgTx.buf[3] = 0x62;  // From Mercedes: 98 kPa
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_SENSOR_1_B1:  // 0x34
@@ -506,7 +539,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[4] = 0xA7;
             can_MsgTx.buf[5] = 0x80;
             can_MsgTx.buf[6] = 0x00;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case O2_SENSOR_5_B2:  // 0x38
@@ -517,7 +550,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[4] = 0x37;
             can_MsgTx.buf[5] = 0x7F;
             can_MsgTx.buf[6] = 0xFD;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case CAT_TEMP_B1S1:  // 0x3C
@@ -526,7 +559,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = CAT_TEMP_B1S1;
             can_MsgTx.buf[3] = 0x11;  // From Mercedes
             can_MsgTx.buf[4] = 0x7F;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case CAT_TEMP_B2S1:  // 0x3D
@@ -535,18 +568,23 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = CAT_TEMP_B2S1;
             can_MsgTx.buf[3] = 0x11;  // From Mercedes
             can_MsgTx.buf[4] = 0x7E;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case MONITOR_STATUS_CYC:  // 0x41
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x06;
             can_MsgTx.buf[2] = MONITOR_STATUS_CYC;
-            can_MsgTx.buf[3] = 0x00;  // From Mercedes
-            can_MsgTx.buf[4] = 0x05;
-            can_MsgTx.buf[5] = 0xE0;
-            can_MsgTx.buf[6] = 0x24;
-            mode_01_send(can_MsgTx);
+            // Monitor status THIS DRIVING CYCLE. Same bits as PID 01, but
+            // byte B bits 0-2 / byte C = monitor enabled this cycle and
+            // byte D = not complete this cycle. Only monitors PID 01 reports
+            // as supported can be enabled, only enabled ones can be open.
+            can_MsgTx.buf[3] = 0x00;
+            can_MsgTx.buf[4] = 0x05;  // Misfire and components enabled, both complete
+            can_MsgTx.buf[5] = MODE_01_MONITORS_CYCLE;
+            // After Mode 04 nothing has completed in this cycle yet
+            can_MsgTx.buf[6] = ecu.cleared ? MODE_01_MONITORS_CYCLE : MODE_01_CYCLE_OPEN;
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case CONTROL_MOD_VOLT:  // 0x42
@@ -555,7 +593,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = CONTROL_MOD_VOLT;
             can_MsgTx.buf[3] = 0x33;  // From Mercedes: 13.31V
             can_MsgTx.buf[4] = 0xFF;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case ABSOLUTE_LOAD:  // 0x43
@@ -564,7 +602,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = ABSOLUTE_LOAD;
             can_MsgTx.buf[3] = 0x00;  // From Mercedes: 17.6%
             can_MsgTx.buf[4] = 0x2D;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case COMMANDED_EQUIV:  // 0x44
@@ -573,7 +611,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[2] = COMMANDED_EQUIV;
             can_MsgTx.buf[3] = 0x7F;  // From Mercedes
             can_MsgTx.buf[4] = 0xFF;
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case REL_THROTTLE_POS:  // 0x45
@@ -581,7 +619,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = REL_THROTTLE_POS;
             can_MsgTx.buf[3] = currentThrottle >> 2;  // Relative throttle (1/4 of absolute)
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case AMBIENT_AIR_TEMP:  // 0x46
@@ -589,7 +627,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = AMBIENT_AIR_TEMP;
             can_MsgTx.buf[3] = 0x4E;  // From Mercedes: 38°C
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case THROTTLE_POS_B:  // 0x47
@@ -597,7 +635,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = THROTTLE_POS_B;
             can_MsgTx.buf[3] = currentThrottle;  // Same as throttle A
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case ACCEL_POS_D:  // 0x49
@@ -605,7 +643,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = ACCEL_POS_D;
             can_MsgTx.buf[3] = 0x11;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case ACCEL_POS_E:  // 0x4A
@@ -613,7 +651,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = ACCEL_POS_E;
             can_MsgTx.buf[3] = 0x11;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case COMMANDED_THROTTLE:  // 0x4C
@@ -621,7 +659,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = COMMANDED_THROTTLE;
             can_MsgTx.buf[3] = currentThrottle >> 1;  // Half of actual throttle
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case FUEL_TYPE:  // 0x51
@@ -629,7 +667,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = FUEL_TYPE;
             can_MsgTx.buf[3] = 0x01;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case SHORT_O2_TRIM_B1:  // 0x56
@@ -637,7 +675,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = SHORT_O2_TRIM_B1;
             can_MsgTx.buf[3] = 0x7E;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case SHORT_O2_TRIM_B2:  // 0x58
@@ -645,7 +683,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = SHORT_O2_TRIM_B2;
             can_MsgTx.buf[3] = 0x7F;  // From Mercedes
-            mode_01_send(can_MsgTx);
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         default:
@@ -666,22 +704,7 @@ static void mode_01_send_collected(uint8_t* msg, uint8_t len, uint16_t can_id, e
         return;  // This ECU supports none of the requested PIDs: no response
     }
 
-    if (len <= 7) {
-        CAN_message_t frame;
-        frame.id = can_id;
-        frame.len = 8;
-        frame.buf[0] = len;  // Single frame, length in the low nibble
-        for (uint8_t i = 0; i < 7; i++) {
-            frame.buf[i+1] = (i < len) ? msg[i] : 0x00;  // Data, then padding
-        }
-        can1.write(frame);
-    } else if (isotp_tx.state == ISOTP_IDLE && pending_transfer_count == 0) {
-        ecu_sim->isotp_init_transfer(msg, len, can_id, MODE1, msg[1]);
-        ecu_sim->isotp_send_first_frame();
-    } else {
-        // Another multi-frame answer is on its way: send this one after it
-        ecu_sim->isotp_queue_transfer(msg, len, can_id, MODE1, msg[1]);
-    }
+    ecu_sim->send_response(msg, len, can_id);
 }
 
 /*

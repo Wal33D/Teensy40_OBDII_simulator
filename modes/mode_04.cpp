@@ -2,11 +2,19 @@
  * OBD-II Mode 04 - Clear/Reset Emissions Diagnostic Information
  *
  * This mode clears all emissions-related diagnostic information including:
- * - Diagnostic Trouble Codes (DTCs)
+ * - Diagnostic Trouble Codes (DTCs): confirmed and pending, not permanent
  * - Freeze Frame data
  * - Malfunction Indicator Lamp (MIL) status
  * - Number of DTCs
- * - Test results for emissions monitoring systems
+ * - Readiness: every supported non-continuous monitor goes back to
+ *   "not complete" (Mode 01 PID 01 byte D, PID 41 byte D)
+ * - Warm-ups since clear (Mode 01 PID 30) and distance since clear (PID 31)
+ *   restart at 0
+ * - Monitor test results (Mode 06): value and limits read 0
+ *
+ * The simulator does not drive the monitors to completion again: readiness
+ * stays "not complete" and the two counters stay at 0 until the board is
+ * powered off and on.
  *
  * Important: Clearing DTCs does not fix the underlying problem. If the fault
  * condition still exists, the MIL will re-illuminate and DTCs will be set
@@ -36,7 +44,8 @@ extern freeze_frame_t freeze_frame[2];
  * - Clear freeze frame data
  * - Turn off MIL (Check Engine Light)
  * - Reset number of DTCs to zero
- * - Clear test results for continuous and non-continuous monitors
+ * - Reset the readiness status of the monitors to "not complete"
+ * - Restart warm-ups and distance since clear at zero
  */
 bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simClass* ecu_sim) {
     // Check if this is a Mode 04 request
@@ -44,7 +53,9 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         return false;  // Not our mode, let other handlers try
     }
 
-    // Clear all diagnostic trouble codes
+    // Clear the confirmed (Mode 03) and pending (Mode 07) trouble codes.
+    // Permanent DTCs (Mode 0A, ecu.permanent_dtc) are NOT cleared: no scan
+    // tool can erase them, only the ECU itself once the fault is gone.
     ecu.dtc = false;
 
     // Turn off the Malfunction Indicator Lamp (MIL/Check Engine Light)
@@ -54,6 +65,10 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
     // Freeze frames capture the vehicle's operating conditions when a DTC was set
     freeze_frame[0].data_stored = false;
     freeze_frame[1].data_stored = false;
+
+    // Readiness and the "since clear" counters start again (read in Mode 01:
+    // PID 01, 30, 31, 41). Happens on every clear, with or without a DTC.
+    ecu.cleared = 1;
 
     // Prepare positive response to Mode 04 request
     // Per SAE J1979, the response has no additional data beyond the mode echo
@@ -69,7 +84,7 @@ bool handle_mode_04(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
     can_MsgTx.len = 8;
 
     // Send the response
-    can1.write(can_MsgTx);
+    ecu_sim->send_frame(can_MsgTx);
 
     return true;  // Mode 04 handled the request
 }
