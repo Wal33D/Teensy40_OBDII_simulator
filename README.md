@@ -55,7 +55,7 @@ This simulator implements 8 of the 10 OBD-II modes:
 #### Mode 09 - Request Vehicle Information (Fully Implemented)
 **Purpose**: Access vehicle identification and calibration data for emissions compliance verification.
 
-- **VIN**: Links vehicle to its emissions certification (4JGDA5HB7JB158144)
+- **VIN**: Links vehicle to its emissions certification (4JGDA5HB5JB000000)
 - **Calibration ID**: Identifies emissions software version (2769011200190170)
 - **CVN**: Checksum prevents tampering with emissions tune (EB854939)
 - **ECU Name**: Identifies responding emissions module (ECM-EngineControl)
@@ -414,7 +414,7 @@ The tests live in `test/test_*.cpp`; `test/harness.h` describes the helpers. A p
 
 ## Data Accuracy
 
-All simulated values are based on real vehicle data:
+All simulated values except the VIN, whose serial is invented, are based on real vehicle data:
 - **Source Vehicle**: Mercedes-Benz
 - **Data Points**: 7,510+ logged OBD responses
 - **Driving Conditions**: Real-world idle, city, highway, and braking scenarios

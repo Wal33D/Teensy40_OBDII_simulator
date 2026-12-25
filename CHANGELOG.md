@@ -10,6 +10,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Physical addressing**: a request on 7E0, 7E1 or 7E3 is answered only by that ECU; a service it does not have gets `7F <service> 11`
 - **Transmission ECU** (7E9) answers the PIDs its bitmap claims (04, 05) and no longer answers `01 20` and `01 40`, which that bitmap does not announce; freeze frame PID 14 is one voltage byte + `FF`
 - **VIN** (`09 02`) is reported by the ECM only: the TCM and the FPCM no longer announce InfoType 02 (`09 00` bitmap `14 40 00 00`, was `54 40 00 00`) and no longer send it on 7E1 / 7E3
+- **VIN**: the simulator sends an invented VIN, `4JGDA5HB5JB000000`: serial 000000 with a valid check digit; the code and the guides show the same value
 - **In-use counters** (`09 08`): the secondary air pair is `00 00 00 00` (was 45,568 completions over 0 conditions); Mode 01 PID 01 and PID 41 report no secondary air monitor and Mode 06 has no results for one
 - **Driving simulation**: speed stops at 0 while braking (it wrapped to 254/255 km/h)
 - **ISO-TP**: one transfer per ECU, so the three ECUs start their multi-frame answers together; flow control "wait" and "overflow" handled
@@ -84,7 +85,7 @@ Added 36 new PIDs:
 **Original**: Not implemented
 **Now**: Full vehicle information mode
 - PID 0x00: Supported PIDs (multi-ECU simulation)
-- PID 0x02: VIN (4JGDA5HB7JB158144)
+- PID 0x02: VIN (4JGDA5HB5JB000000)
 - PID 0x04: Calibration ID (2769011200190170)
 - PID 0x06: CVN (EB854939)
 - PID 0x08: In-Use Performance Tracking
@@ -102,9 +103,9 @@ Added 36 new PIDs:
 - **Data accuracy**: Based on real Mercedes-Benz captures
 
 ### Data Source
-All values based on real vehicle data captured from:
+All values except the VIN, which is invented, are based on real vehicle data captured from:
 - **Vehicle**: Mercedes-Benz
-- **VIN**: 4JGDA5HB7JB158144
+- **VIN**: 4JGDA5HB5JB000000
 - **Driving conditions**: Idle, City, Highway, Braking
 - **Data points**: 7,510+ logged responses
 

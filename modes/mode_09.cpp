@@ -9,19 +9,19 @@
  *    - Calibration ID: 2769011200190170
  *    - Name: ECM-EngineControl
  *    - Function: Primary emissions control (fuel, ignition, catalytic converter)
- *    - VIN: 4JGDA5HB7JB158144
+ *    - VIN: 4JGDA5HB5JB000000 (invented serial, valid check digit)
  *
  * 2. TCM - Transmission Control Module (0x7E9)
  *    - Calibration ID: 00090237271900001
  *    - Name: TCM-TransmisCtrl
  *    - Function: Transmission shift patterns affecting emissions
- *    - VIN: 4JGDA5HB7JB158144 (same as vehicle)
+ *    - VIN: not reported (only the ECM reports it)
  *
  * 3. FPCM - Fuel Pump Control Module (0x7EB)
  *    - Calibration ID: 00090121001900560
  *    - Name: FPCM-FuelPumpCtrl
  *    - Function: Fuel delivery control for emissions optimization
- *    - VIN: 4JGDA5HB7JB158144 (same as vehicle)
+ *    - VIN: not reported (only the ECM reports it)
  *
  * CAN ID MAPPING:
  * - Request IDs:  0x7DF (broadcast), 0x7E0 (ECM), 0x7E1 (TCM), 0x7E3 (FPCM)
@@ -180,7 +180,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
              * FORMAT: 17 characters (requires multi-frame ISO-TP)
              * Total message: 3 header bytes + 17 VIN bytes = 20 bytes
              *
-             * MULTI-ECU RESPONSE: All ECUs respond with the same VIN
+             * MULTI-ECU RESPONSE: only the ECM responds with the VIN
              */
             {
                 // Check which ECU should respond based on request ID
@@ -195,12 +195,12 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 } else if (can_MsgRx.id == PID_REQUEST) {
                     // Broadcast request - answered by the ECM alone
 
-                    // VIN: 4JGDA5HB7JB158144 (17 chars)
+                    // VIN: 4JGDA5HB5JB000000 (17 chars)
                     uint8_t vin_data[20];  // 3 header + 17 VIN
                     vin_data[0] = MODE9_RESPONSE;
                     vin_data[1] = VIN_REQUEST;
                     vin_data[2] = 0x01;  // 1 data item
-                    const char* vin = "4JGDA5HB7JB158144";
+                    const char* vin = "4JGDA5HB5JB000000";
                     for(int i = 0; i < 17; i++) {
                         vin_data[i+3] = vin[i];
                     }
@@ -216,7 +216,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
                 vin_data[0] = MODE9_RESPONSE;
                 vin_data[1] = VIN_REQUEST;
                 vin_data[2] = 0x01;  // 1 data item
-                const char* vin = "4JGDA5HB7JB158144";
+                const char* vin = "4JGDA5HB5JB000000";
                 for(int i = 0; i < 17; i++) {
                     vin_data[i+3] = vin[i];
                 }

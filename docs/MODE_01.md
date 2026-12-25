@@ -753,7 +753,7 @@ Mode 01 data integrates with other OBD-II modes:
 
 All Mode 01 values are based on **real Mercedes-Benz vehicle data**:
 
-- **Vehicle**: Mercedes-Benz (VIN: 4JGDA5HB7JB158144)
+- **Vehicle**: Mercedes-Benz (simulated VIN: 4JGDA5HB5JB000000, serial invented)
 - **Data Points**: 7,510+ logged OBD-II responses
 - **Capture Method**: Professional scan tool with 1Hz sampling
 - **Driving Conditions**: Idle, City, Highway, Acceleration, Braking
