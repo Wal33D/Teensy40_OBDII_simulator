@@ -116,6 +116,43 @@ TEST(docs_show_the_09_08_frames_the_simulator_sends) {
     }
 }
 
+// One VIN everywhere: the text, the frames and the assembled bytes shown are the
+// ones sent. Its serial is invented (this repository is public) and its check
+// digit is valid, because some scanners verify it.
+TEST(docs_show_the_invented_vin_the_simulator_sends) {
+    Exchange x = request(0x7DF, {0x09, 0x02});
+    std::vector<uint8_t> reply = x.bytes(0x7E8);
+    CHECK_EQ(reply.size(), 20);
+    if (reply.size() != 20) return;
+    std::string vin(reply.begin() + 3, reply.end());
+    CHECK_EQ(vin.substr(11), "000000");
+
+    const std::string letters = "ABCDEFGHJKLMNPRSTUVWXYZ";
+    const std::string values = "12345678123457923456789";
+    const int weights[] = {8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2};
+    int sum = 0;
+    for (int i = 0; i < 17; i++) {
+        size_t letter = letters.find(vin[i]);
+        sum += weights[i] * ((letter == std::string::npos ? vin[i] : values[letter]) - '0');
+    }
+    CHECK_EQ(vin.substr(8, 1), std::string(1, "0123456789X"[sum % 11]));
+
+    CHECK_EQ(request(0x7E0, {0x09, 0x02}).payload(0x7E8), x.payload(0x7E8));
+    for (const char* file : {"README.md", "CHANGELOG.md", "docs/MODE_01.md",
+                             "docs/MODE_09.md", "modes/mode_09.cpp"}) {
+        std::string text = read_file(file);
+        CHECK(has(text, vin));
+        for (size_t at = text.find("4JGDA5HB"); at != std::string::npos;
+             at = text.find("4JGDA5HB", at + 1))
+            CHECK_EQ(text.substr(at, 17), vin);
+    }
+
+    std::string guide = read_file("docs/MODE_09.md");
+    CHECK(has(guide, x.payload(0x7E8)));
+    for (const CAN_message_t& frame : x.frames)
+        CHECK(has(guide, "7E8: " + frame_text(frame).substr(4)));
+}
+
 TEST(docs_dtc_letter_bits_are_p_c_b_u) {
     const std::string bits = "00 = P, 01 = C, 10 = B, 11 = U";
     CHECK(has(read_file("docs/MODE_03.md"), bits));

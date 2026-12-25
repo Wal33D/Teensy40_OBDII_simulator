@@ -137,8 +137,8 @@ Bytes 1-7: Next 7 data bytes
 
 **Example - VIN Consecutive Frames:**
 ```
-7E8: 21 44 41 35 48 42 37 4A    # CF 1: "DA5HB7J"
-7E8: 22 42 31 35 38 31 34 34    # CF 2: "B158144"
+7E8: 21 44 41 35 48 42 35 4A    # CF 1: "DA5HB5J"
+7E8: 22 42 30 30 30 30 30 30    # CF 2: "B000000"
 ```
 
 #### Complete VIN Transfer Example
@@ -146,15 +146,15 @@ Bytes 1-7: Next 7 data bytes
 Request:  7DF: 02 09 02 00 00 00 00 00    # Mode 09, PID 02 (VIN)
 Response: 7E8: 10 14 49 02 01 34 4A 47    # FF: 20 bytes, starts with "49 02 01 4JG"
 Request:  7E0: 30 00 0A 00 00 00 00 00    # FC: Continue, 10ms separation
-Response: 7E8: 21 44 41 35 48 42 37 4A    # CF 1: "DA5HB7J"
-Response: 7E8: 22 42 31 35 38 31 34 34    # CF 2: "B158144"
+Response: 7E8: 21 44 41 35 48 42 35 4A    # CF 1: "DA5HB5J"
+Response: 7E8: 22 42 30 30 30 30 30 30    # CF 2: "B000000"
 ```
 
 **Assembled Data:**
 ```
-49 02 01 34 4A 47 44 41 35 48 42 37 4A 42 31 35 38 31 34 34
+49 02 01 34 4A 47 44 41 35 48 42 35 4A 42 30 30 30 30 30 30
 ^^    ^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Mode  #  VIN: "4JGDA5HB7JB158144"
+Mode  #  VIN: "4JGDA5HB5JB000000"
 ```
 
 ### ISO-TP Timing Requirements
@@ -242,16 +242,17 @@ Mode response
 
 **VIN Data (Mercedes-Benz):**
 ```
-"4JGDA5HB7JB158144"
+"4JGDA5HB5JB000000"
 ```
 
 **VIN Decoding:**
 ```
 4JG    - World Manufacturer Identifier (Mercedes-Benz USA)
-DA5    - Vehicle Attributes (SUV/Crossover)
-HB     - Check digit + Model Year (2018)
-7      - Plant Code (Tuscaloosa, Alabama)
-JB158144 - Serial Number
+DA5HB  - Vehicle Attributes (SUV/Crossover)
+5      - Check Digit
+J      - Model Year (2018)
+B      - Plant Code (Tuscaloosa, Alabama)
+000000 - Serial Number (invented)
 ```
 
 **Multi-Frame Sequence:**
@@ -266,12 +267,12 @@ Frame 1 (FF): 7E8: 10 14 49 02 01 34 4A 47
 
 Flow Control: 7E0: 30 00 0A 00 00 00 00 00
 
-Frame 2 (CF): 7E8: 21 44 41 35 48 42 37 4A
-                    │  └──────────────────── "DA5HB7J"
+Frame 2 (CF): 7E8: 21 44 41 35 48 42 35 4A
+                    │  └──────────────────── "DA5HB5J"
                     └─────────────────────── Consecutive Frame #1
 
-Frame 3 (CF): 7E8: 22 42 31 35 38 31 34 34
-                    │  └──────────────────── "B158144"
+Frame 3 (CF): 7E8: 22 42 30 30 30 30 30 30
+                    │  └──────────────────── "B000000"
                     └─────────────────────── Consecutive Frame #2
 ```
 
@@ -283,7 +284,7 @@ case VIN_REQUEST:  // 0x02
     vin_data[1] = VIN_REQUEST;     // 0x02
     vin_data[2] = 0x01;            // 1 data item
 
-    const char* vin = "4JGDA5HB7JB158144";
+    const char* vin = "4JGDA5HB5JB000000";
     for(int i = 0; i < 17; i++) {
         vin_data[i+3] = vin[i];
     }
@@ -894,13 +895,13 @@ if(elapsed < required_delay) {  // STmin from the flow control frame
 
 ## Real Mercedes-Benz Data Integration
 
-This implementation uses **authentic production vehicle data** from a real Mercedes-Benz, not synthetic or generated values.
+This implementation uses **authentic production vehicle data** from a real Mercedes-Benz, not synthetic or generated values. The exception is the VIN: its serial number is invented (000000) and its check digit is computed to match.
 
 ### Data Source
 
 - **Vehicle**: Mercedes-Benz SUV/Crossover
-- **Model Year**: 2018 (VIN decode: "HB" = 2018)
-- **Manufacturing Plant**: Tuscaloosa, Alabama (VIN plant code: "7")
+- **Model Year**: 2018 (VIN position 10: "J" = 2018)
+- **Manufacturing Plant**: Tuscaloosa, Alabama (VIN plant code, position 11: "B")
 - **Data Collection**: 7,510+ OBD-II responses logged during real driving
 
 ### Real Data Advantages
@@ -929,12 +930,13 @@ Mercedes uses "ECM-EngineControl" format matching industry standards.
 
 **4. Valid VIN Structure:**
 ```
-4JGDA5HB7JB158144
-││││││││││││││││└─ Valid checksum digit
-││││││││││││││└──── Serial number range
-││││││││└└────────── Correct plant/year codes
-│││└└└──────────────── Valid model designation
-└└└─────────────────── Registered WMI for Mercedes-Benz USA
+4JGDA5HB5JB000000
+│││││││││││└└└└└└─ Serial number (invented)
+││││││││││└─────── Plant code
+│││││││││└──────── Model year (J = 2018)
+││││││││└───────── Valid check digit
+│││└└└└└────────── Vehicle attributes
+└└└─────────────── Registered WMI for Mercedes-Benz USA
 ```
 
 ### Testing Against Real Tools
@@ -1019,16 +1021,16 @@ Step 3: Tester sends Flow Control
                         └────────── FC Continue (0x30)
 
 Step 4: ECU sends Consecutive Frame #1
-  ECU → Tester (0x7E8): 21 44 41 35 48 42 37 4A
-                        │  └──────────────────────── "DA5HB7J"
+  ECU → Tester (0x7E8): 21 44 41 35 48 42 35 4A
+                        │  └──────────────────────── "DA5HB5J"
                         └─────────────────────────── CF #1 (0x21)
 
 Step 5: ECU sends Consecutive Frame #2 (10ms after CF#1)
-  ECU → Tester (0x7E8): 22 42 31 35 38 31 34 34
-                        │  └──────────────────────── "B158144"
+  ECU → Tester (0x7E8): 22 42 30 30 30 30 30 30
+                        │  └──────────────────────── "B000000"
                         └─────────────────────────── CF #2 (0x22)
 
-Complete VIN Assembled: "4JGDA5HB7JB158144"
+Complete VIN Assembled: "4JGDA5HB5JB000000"
 ```
 
 ---
@@ -1197,7 +1199,7 @@ Result: Scan tool discovers TWO emissions ECUs
 | 0x14 | Aux I/O | 5 bytes | Single Frame |
 
 **4. Real Production Data Integration**
-- **Authenticity**: Real Mercedes VIN, Cal ID, CVN from production vehicle
+- **Authenticity**: Real Mercedes Cal ID and CVN from production vehicle; the VIN serial is invented
 - **Validation**: Data must pass format checks in professional scan tools
 - **Consistency**: Cal ID must match VIN manufacturer, CVN must be valid checksum
 - **Comparison**: Mode 01 can use arbitrary sensor values for simulation
