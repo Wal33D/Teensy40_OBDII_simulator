@@ -36,7 +36,142 @@ int next_speed() {
     return sent[0].buf[3];
 }
 
+// What the engine ECU has to send for one PID: the number of data bytes
+// (SAE J1979) and the lowest and highest value, read high byte first.
+struct PidData {
+    uint8_t pid;
+    int bytes;
+    uint32_t low, high;
+};
+
+// PIDs with the same answer in every driving state (no fault, nothing cleared).
+const PidData fixed_pids[] = {
+    {0x00, 4, 0xBFBFB893, 0xBFBFB893}, {0x01, 4, 0x0007E500, 0x0007E500},
+    {0x03, 2, 0x0200, 0x0200},         {0x05, 1, 0x87, 0x87},      // 95 C
+    {0x06, 1, 0x7F, 0x7F},             {0x07, 1, 0x83, 0x83},
+    {0x08, 1, 0x7F, 0x7F},             {0x09, 1, 0x7B, 0x7B},
+    {0x0B, 1, 0x21, 0x21},             {0x0E, 1, 0x8C, 0x8C},      // 33 kPa, 6 degrees
+    {0x0F, 1, 0x65, 0x65},             {0x13, 1, 0x33, 0x33},      // 61 C
+    {0x1C, 1, 0x03, 0x03},             {0x1F, 2, 10926, 10926},    // seconds
+    {0x20, 4, 0xA007F119, 0xA007F119}, {0x21, 2, 0, 0},
+    {0x23, 2, 40, 40},                 {0x2E, 1, 0x79, 0x79},      // 400 kPa
+    {0x2F, 1, 0x39, 0x39},             {0x30, 1, 255, 255},        // 22.4 %
+    {0x31, 2, 65535, 65535},           {0x32, 2, 0xFDDD, 0xFDDD},
+    {0x33, 1, 98, 98},                 {0x34, 4, 0x80A78000, 0x80A78000},
+    {0x38, 4, 0x80377FFD, 0x80377FFD}, {0x3C, 2, 0x117F, 0x117F},
+    {0x3D, 2, 0x117E, 0x117E},         {0x40, 4, 0xFED08500, 0xFED08500},
+    {0x41, 4, 0x0005E424, 0x0005E424}, {0x42, 2, 13311, 13311},    // 13.311 V
+    {0x43, 2, 0x002D, 0x002D},         {0x44, 2, 0x7FFF, 0x7FFF},
+    {0x46, 1, 0x4E, 0x4E},             {0x49, 1, 0x11, 0x11},      // 38 C
+    {0x4A, 1, 0x11, 0x11},             {0x51, 1, 0x01, 0x01},
+    {0x56, 1, 0x7E, 0x7E},             {0x58, 1, 0x7F, 0x7F},
+};
+
+// The driving states in the order of random(0, 5), with the range of load
+// (04), engine speed (0C, 1/4 RPM), road speed (0D) and the throttle (11).
+struct DrivingState {
+    const char* name;
+    uint32_t load_low, load_high, rpm_low, rpm_high, speed_low, speed_high, throttle;
+};
+const DrivingState driving_states[] = {
+    {"idle",         59, 63,   2428, 2477, 0, 0,   0x1E},
+    {"city",         75, 89,   3950, 4099, 15, 49, 0x40},
+    {"accelerating", 118, 137, 7100, 7399, 2, 81,  0x80},
+    {"highway",      91, 100,  6350, 6449, 77, 79, 0x4A},
+    {"braking",      32, 32,   2368, 6449, 0, 79,  0x00},
+};
+
+// Every PID the engine answers, with what it may send in this driving state.
+std::vector<PidData> pid_table(const DrivingState& state) {
+    std::vector<PidData> table(std::begin(fixed_pids), std::end(fixed_pids));
+    uint32_t throttle = state.throttle;
+    table.push_back({0x04, 1, state.load_low, state.load_high});
+    table.push_back({0x0C, 2, state.rpm_low, state.rpm_high});
+    table.push_back({0x0D, 1, state.speed_low, state.speed_high});
+    table.push_back({0x10, 2, state.rpm_low / 16 - 5, state.rpm_high / 16 + 5});
+    table.push_back({0x11, 1, throttle, throttle});
+    table.push_back({0x45, 1, throttle / 4, throttle / 4});
+    table.push_back({0x47, 1, throttle, throttle});
+    table.push_back({0x4C, 1, throttle / 2, throttle / 2});
+    // 0.35 to 0.55 V, the second byte FF: no trim from this sensor
+    table.push_back({0x14, 2, 0x46FF, 0x6DFF});
+    table.push_back({0x15, 2, 0x46FF, 0x6DFF});
+    table.push_back({0x19, 2, 0x4BFF, 0x72FF});
+    return table;
+}
+
+// The engine's answer to one request, a single frame, one update() later.
+// Unlike request() this takes 1 ms, so many polls fit into one driving state.
+CAN_message_t poll_engine(const std::vector<uint8_t>& single_frame) {
+    for (const CAN_message_t& frame : send_raw(0x7DF, single_frame))
+        if (frame.id == 0x7E8) return frame;
+    return CAN_message_t{};
+}
+
+void check_pid(const PidData& expected, const char* state) {
+    CAN_message_t frame = poll_engine({0x02, 0x01, expected.pid});
+    bool ok = frame.id == 0x7E8 && frame.buf[0] == 2 + expected.bytes && frame.buf[1] == 0x41 &&
+              frame.buf[2] == expected.pid;
+    uint32_t value = 0;
+    for (int i = 3; i < 8; i++) {
+        if (i < 3 + expected.bytes) value = (value << 8) | frame.buf[i];
+        else ok = ok && frame.buf[i] == 0x00;  // padding
+    }
+    ok = ok && value >= expected.low && value <= expected.high;
+    if (expected.pid == 0x14 || expected.pid == 0x15 || expected.pid == 0x19)
+        ok = ok && (value & 0xFF) == 0xFF;
+    if (!ok)
+        test_fail(__FILE__, __LINE__, "PID " + hex({expected.pid}) + ", " + state + ": " +
+                  frame_text(frame) + "\n      expected: " + to_text(expected.bytes) +
+                  " data bytes, value " + to_text(expected.low) + " to " + to_text(expected.high));
+}
+
 }  // namespace
+
+// The bitmap test below only asks whether 41 <pid> comes back. Here: as many
+// data bytes as J1979 gives the PID, in the right order, with a plausible value,
+// at both ends of the random range in each driving state.
+TEST(mode_01_every_pid_has_its_length_and_value_in_every_driving_state) {
+    // The table has to know every PID the bitmaps announce.
+    for (int base : {0x00, 0x20, 0x40}) {
+        CAN_message_t bitmap = poll_engine({0x02, 0x01, (uint8_t)base});
+        for (int offset = 1; offset <= 0x20; offset++) {
+            if (!(bitmap.buf[3 + (offset - 1) / 8] & (0x80 >> ((offset - 1) % 8)))) continue;
+            int entries = 0;
+            for (const PidData& entry : pid_table(driving_states[0]))
+                if (entry.pid == base + offset) entries++;
+            if (entries != 1)
+                test_fail(__FILE__, __LINE__, "PID " + hex({(uint8_t)(base + offset)}) + " has " +
+                          to_text(entries) + " entries in the table");
+        }
+    }
+
+    for (int state = 0; state < 5; state++) {
+        fake::random_offset = state;
+        advance(10001);
+        next_speed();  // the simulation goes into this state for 10 s
+
+        for (int step = 0; step < 12; step++) {
+            fake::random_offset = (step % 2) ? 1000 : 0;  // highest and lowest random()
+            advance(101);
+            for (const PidData& entry : pid_table(driving_states[state]))
+                check_pid(entry, driving_states[state].name);
+
+            // Air flow follows engine speed: 1/16 of the value, 5 more or less.
+            CAN_message_t both = poll_engine({0x03, 0x01, 0x0C, 0x10});
+            int rpm = (both.buf[3] << 8) | both.buf[4], maf = (both.buf[6] << 8) | both.buf[7];
+            CHECK_EQ((int)both.buf[0], 7);
+            if (maf < rpm / 16 - 5 || maf > rpm / 16 + 5)
+                test_fail(__FILE__, __LINE__, std::string(driving_states[state].name) +
+                          ": air flow " + to_text(maf) + " at engine speed " + to_text(rpm));
+        }
+    }
+
+    // Leave the simulation in idle for the tests that follow.
+    fake::random_offset = 0;
+    advance(10001);
+    next_speed();
+}
 
 // The driving simulation picks a new state every 10 s with random(0, 5):
 // 0 idle, 1 city, 2 accelerating, 3 highway, 4 braking. Braking takes 3 km/h

@@ -14,6 +14,7 @@ uint16_t flash_led_tick = 0;
 void sim_reset() {
     fake::bus.to_ecu.clear();
     fake::bus.from_ecu.clear();
+    fake::bus.sent_ms.clear();
     memset(fake::pin_level, 0, sizeof(fake::pin_level));
     memset(fake::button_press, 0, sizeof(fake::button_press));
     fake::random_offset = 0;
@@ -118,6 +119,7 @@ Exchange request(uint32_t id, const std::vector<uint8_t>& payload) {
     Exchange exchange;
     std::map<uint32_t, Reassembly> open;
     size_t seen = fake::bus.from_ecu.size();
+    uint32_t asked_ms = fake::now_ms;
     fake::bus.to_ecu.push_back(make_frame(id, single_frame));
 
     // 400 ms of fake time is far more than any reply here needs (at most
@@ -131,6 +133,11 @@ Exchange request(uint32_t id, const std::vector<uint8_t>& payload) {
             exchange.frames.push_back(frame);
             uint8_t pci = frame.buf[0] >> 4;
             uint8_t low = frame.buf[0] & 0x0F;
+
+            uint32_t waited_ms = fake::bus.sent_ms[seen] - asked_ms;
+            if (pci <= 0x1 && waited_ms > MAX_ANSWER_MS)
+                test_fail(__FILE__, __LINE__, frame_text(frame) + " came " + to_text(waited_ms) +
+                          " ms after the request, the limit is " + to_text(MAX_ANSWER_MS));
 
             if (pci == 0x0) {  // single frame
                 Reply reply;

@@ -32,6 +32,7 @@ namespace fake {
 struct Bus {
     std::deque<CAN_message_t> to_ecu;     // tester -> simulator
     std::vector<CAN_message_t> from_ecu;  // simulator -> tester, in send order
+    std::vector<uint32_t> sent_ms;        // fake time at which each of from_ecu was sent
 };
 inline Bus bus;
 
@@ -48,6 +49,7 @@ public:
 
     int write(const CAN_message_t& msg) {
         fake::bus.from_ecu.push_back(msg);
+        fake::bus.sent_ms.push_back(fake::now_ms);
         return 1;
     }
 

@@ -181,6 +181,28 @@ TEST(isotp_block_size_and_separation_time_are_kept_per_ecu) {
     CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E9:21 7E9:22 7E9:23 7E8:23");
 }
 
+// Time from one consecutive frame to the next, in ms, for one separation time
+// byte (STmin) of the flow control; -1 when they are not all the same.
+static int consecutive_frame_gap(uint8_t st_min) {
+    sim_reset();
+    send_raw(0x7E0, {0x02, 0x09, 0x08});  // 43 bytes: six consecutive frames
+    send_raw(0x7E0, {0x30, 0x00, st_min});
+    advance(2000);
+    const std::vector<uint32_t>& sent = fake::bus.sent_ms;
+    if (sent.size() != 7) return -1;
+    int gap = (int)(sent[2] - sent[1]);
+    for (size_t i = 3; i < sent.size(); i++)
+        if ((int)(sent[i] - sent[i - 1]) != gap) return -1;
+    return gap;
+}
+
+// F1 to F9 ask for 100 to 900 microseconds. The simulator counts in ms and
+// waits 1 to 9 ms: longer than asked is allowed, shorter is not.
+TEST(isotp_separation_times_below_1_ms_wait_1_to_9_ms) {
+    for (int st_min = 0xF1; st_min <= 0xF9; st_min++)
+        CHECK_EQ(consecutive_frame_gap((uint8_t)st_min), st_min - 0xF0);
+}
+
 // STmin = 0 lets the ECU send as fast as it likes. The simulator still leaves
 // 1 ms between the consecutive frames of one ECU, so the three ECUs together
 // cannot flood the CAN controller.

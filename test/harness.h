@@ -70,11 +70,16 @@ struct Exchange {
     std::vector<uint8_t> bytes(uint32_t id) const;
 };
 
+// An ECU has 50 ms to start its answer (P2 CAN, ISO 15765-4); a scanner that
+// waits no longer than that misses a slower one.
+const uint32_t MAX_ANSWER_MS = 50;
+
 // Send an OBD request the way a scanner does: single frame with the length in
 // byte 0, then collect the replies. The length in each reply's PCI decides how
 // many bytes belong to it (padding is dropped), a first frame is answered with
 // flow control "30 00 00" on the ECU's request id (reply id - 8), and
-// consecutive frames must count up from 1.
+// consecutive frames must count up from 1. A single or first frame that comes
+// more than MAX_ANSWER_MS after the request fails the test.
 Exchange request(uint32_t id, const std::vector<uint8_t>& payload);
 
 // ---- tiny test framework ---------------------------------------------------
