@@ -650,18 +650,20 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
-        case SHORT_O2_TRIM_B1:  // 0x56
+        // PID 56 / 58 have a second byte for bank 3 / 4. PID 13 (0x33) says
+        // this car has banks 1 and 2 only, so one byte is sent.
+        case LONG_O2_TRIM_B1:  // 0x56
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
-            can_MsgTx.buf[2] = SHORT_O2_TRIM_B1;
+            can_MsgTx.buf[2] = LONG_O2_TRIM_B1;
             can_MsgTx.buf[3] = 0x7E;  // From Mercedes
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
-        case SHORT_O2_TRIM_B2:  // 0x58
+        case LONG_O2_TRIM_B2:  // 0x58
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
-            can_MsgTx.buf[2] = SHORT_O2_TRIM_B2;
+            can_MsgTx.buf[2] = LONG_O2_TRIM_B2;
             can_MsgTx.buf[3] = 0x7F;  // From Mercedes
             mode_01_send(can_MsgTx, ecu_sim);
             break;

@@ -251,15 +251,17 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 - **Example**: `0x8037 7FFD`
 - **Emissions Relevance**: Cross-bank comparison for diagnosis
 
-#### PID 0x56 - Short Term Secondary O2 Sensor Trim - Bank 1
-- **Description**: Secondary O2 trim correction
+#### PID 0x56 - Long Term Secondary O2 Sensor Trim - Bank 1
+- **Description**: Learned secondary O2 trim (PID 0x55, not supported here, is the short term one)
+- **Length**: one byte; the second byte SAE J1979 has for bank 3 is left out, as PID 0x13 reports banks 1 and 2 only
 - **Formula**: `(A - 128) × 100/128` (%)
 - **Data Range**: -100% to +99.2%
 - **Example**: `0x7E` → -1.6%
 - **Emissions Relevance**: Post-catalyst O2 feedback for advanced systems
 
-#### PID 0x58 - Short Term Secondary O2 Sensor Trim - Bank 2
-- **Description**: Secondary O2 trim for bank 2
+#### PID 0x58 - Long Term Secondary O2 Sensor Trim - Bank 2
+- **Description**: Learned secondary O2 trim for bank 2 (short term: PID 0x57, not supported here)
+- **Length**: one byte, no bank 4
 - **Formula**: `(A - 128) × 100/128` (%)
 - **Data Range**: -100% to +99.2%
 - **Example**: `0x7F` → -0.8%

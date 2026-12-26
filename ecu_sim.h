@@ -137,8 +137,8 @@
 #define ACCEL_POS_E        0x4A
 #define COMMANDED_THROTTLE 0x4C
 #define FUEL_TYPE          0x51
-#define SHORT_O2_TRIM_B1   0x56
-#define SHORT_O2_TRIM_B2   0x58
+#define LONG_O2_TRIM_B1    0x56        // Long term secondary O2 sensor trim (short term: 55, 57)
+#define LONG_O2_TRIM_B2    0x58
 
 #define MODE1_RESPONSE      0x41
 #define MODE2_RESPONSE      0x42

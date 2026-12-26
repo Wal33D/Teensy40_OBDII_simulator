@@ -159,6 +159,18 @@ TEST(docs_dtc_letter_bits_are_p_c_b_u) {
     CHECK(has(read_file("modes/mode_03.cpp"), bits));
 }
 
+// PID 55 and 57 are the short term secondary O2 trims, 56 and 58 the long term
+// ones. One data byte each: PID 13 (33) announces banks 1 and 2, no bank 3 or 4.
+TEST(docs_call_pid_56_and_58_long_term_trim) {
+    std::string guide = read_file("docs/MODE_01.md");
+    CHECK(has(guide, "PID 0x56 - Long Term Secondary O2 Sensor Trim - Bank 1"));
+    CHECK(has(guide, "PID 0x58 - Long Term Secondary O2 Sensor Trim - Bank 2"));
+    CHECK(!has(read_file("ecu_sim.h"), "SHORT_O2_TRIM"));
+    CHECK_EQ(request(0x7DF, {0x01, 0x13}).payload(0x7E8), "41 13 33");
+    CHECK_EQ(request(0x7DF, {0x01, 0x56}).payload(0x7E8), "41 56 7E");
+    CHECK_EQ(request(0x7DF, {0x01, 0x58}).payload(0x7E8), "41 58 7F");
+}
+
 TEST(docs_do_not_repeat_statements_the_code_contradicts) {
     struct { const char* file; const char* wrong; const char* why; } stale[] = {
         {"README.md", "100% SAE J1979", "no such claim while protocol gaps are known"},
