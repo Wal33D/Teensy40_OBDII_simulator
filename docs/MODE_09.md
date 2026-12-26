@@ -717,19 +717,18 @@ When a diagnostic tester sends a **functional (broadcast) request** to address `
 
 ### Response Timing
 
-For the single-frame answers (PID 0x00, CVN) the handler sends the three ECUs' frames 5 ms apart:
+For the single-frame answers (PID 0x00, CVN) the three ECUs' frames go out 5 ms apart. `send_frame_later()` only stores the frame; `update()` sends it when its time has come and goes on reading the bus meanwhile:
 
 ```cpp
 // Engine ECU response
 ecu_sim->send_frame(can_MsgTx);
 
-// Small delay before transmission ECU responds
-delay(5);  // 5ms separation
-
-// Transmission ECU response
+// Transmission ECU response, 5 ms after the request
 can_MsgTx.id = PID_REPLY_TRANS;
-ecu_sim->send_frame(can_MsgTx);
+ecu_sim->send_frame_later(can_MsgTx, 5);
 ```
+
+An ECU asked on its own id (0x7E1, 0x7E3) answers at once. An answer still waiting is dropped when its ECU takes a new request.
 
 For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-TP transfer. All three first frames go out at once, and each ECU then waits for the flow control frame sent to it:
 
@@ -759,7 +758,7 @@ Scan tools can also query specific ECUs using **physical addresses**. Only the E
 - `0x7E1` → `0x7E9` (Transmission ECU)
 - `0x7E3` → `0x7EB` (Fuel pump ECU)
 
-`send_frame()` and `send_response()` in `ecu_sim.cpp` drop the answers of ECUs the request was not sent to. What each ECU answers on its own id:
+`send_frame()`, `send_frame_later()` and `send_response()` in `ecu_sim.cpp` drop the answers of ECUs the request was not sent to. What each ECU answers on its own id:
 
 | Request to | Services | Anything else |
 |------------|----------|---------------|
@@ -1123,7 +1122,7 @@ Step 2: Engine ECU responds first
                       │  └──────────────── Mode 0x49
                       └─────────────────── 6 bytes
 
-Step 3: 5ms delay for bus arbitration
+Step 3: 5ms pause between the ECUs
 
 Step 4: Transmission ECU responds
   Trans ECU (0x7E9): 06 49 00 14 40 00 00 00

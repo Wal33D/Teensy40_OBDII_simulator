@@ -59,7 +59,12 @@ static uint8_t mode_01_tcm_len = 0;
  */
 static void mode_01_send(CAN_message_t& msg, ecu_simClass* ecu_sim) {
     if (!mode_01_collecting) {
-        ecu_sim->send_frame(msg);  // Dropped when this ECU was not asked (physical request)
+        // Dropped when this ECU was not asked (physical request)
+        if (msg.id == PID_REPLY_TRANS) {
+            ecu_sim->send_frame_later(msg, 5);  // 5 ms after the engine ECU
+        } else {
+            ecu_sim->send_frame(msg);
+        }
         return;
     }
 
@@ -203,7 +208,6 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 mode_01_send(can_MsgTx, ecu_sim);
             }
             if(sendTransResponse) {
-                delay(5);  // Small delay between ECU responses
                 can_MsgTx.id = PID_REPLY_TRANS;
                 can_MsgTx.buf[0] = 0x06;
                 can_MsgTx.buf[2] = PID_SUPPORTED;
@@ -278,7 +282,6 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[3] = ecu.engine_load;  // Dynamic load value
             mode_01_send(can_MsgTx, ecu_sim);
             if(sendTransResponse) {
-                delay(5);  // Small delay between ECU responses
                 can_MsgTx.id = PID_REPLY_TRANS;  // Same engine load, seen by the transmission ECU
                 mode_01_send(can_MsgTx, ecu_sim);
             }
@@ -291,7 +294,6 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.buf[3] = ecu.coolant_temp;  // From Mercedes: 95°C (0x87)
             mode_01_send(can_MsgTx, ecu_sim);
             if(sendTransResponse) {
-                delay(5);  // Small delay between ECU responses
                 can_MsgTx.id = PID_REPLY_TRANS;  // Same coolant temperature from the transmission ECU
                 mode_01_send(can_MsgTx, ecu_sim);
             }

@@ -30,6 +30,16 @@ static const uint16_t ecu_reply_ids[ECU_COUNT] = { PID_REPLY_ENGINE, PID_REPLY_T
 // 0 = all of them (functional request on 0x7DF), else 0x7E8, 0x7E9 or 0x7EB
 static uint16_t request_target = 0;
 
+// A single-frame answer that goes out some ms after the request, one per ECU
+// in the order of ecu_reply_ids[]: see send_frame_later()
+typedef struct {
+    bool waiting;           // There is a frame to send
+    uint32_t start;         // millis() when it was handed over
+    uint32_t wait_ms;       // Send it this long after start
+    CAN_message_t frame;
+} later_frame_t;
+static later_frame_t later_frames[ECU_COUNT];
+
 // The services each simulated ECU has. A physical request for any other
 // service is refused with 7F <service> 11.
 static bool ecu_has_service(uint16_t reply_id, uint8_t service) {
@@ -53,13 +63,21 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   pinMode(SW2,INPUT_PULLUP);
   can1.begin();
   can1.setBaudRate(baud);  // 500000 for OBD-II on CAN (the sketch passes it)
-  can1.setMBFilter(ACCEPT_ALL);
-  can1.distribute();
+  // Receive through the FIFO: 6 frames deep and in the order they came in. The
+  // plain mailboxes hold 4 frames of any id, so on a busy bus other traffic
+  // could push a request or a flow control frame out. The filters let only the
+  // OBD request ids in, as data frames with an 11-bit id. The FIFO interrupt
+  // stays off: update() polls, and readFIFO() returns nothing when it is on.
+  can1.enableFIFO();
+  can1.setFIFOFilter(REJECT_ALL);
+  can1.setFIFOFilter(0, PID_REQUEST, STD);           // 0x7DF
+  can1.setFIFOFilterRange(1, 0x7E0, 0x7E7, STD);     // The ECUs' own request ids
   can1.mailboxStatus();
 
   // No multi-frame answer in progress
   for (uint8_t i = 0; i < ECU_COUNT; i++) {
     isotp_tx[i].state = ISOTP_IDLE;
+    later_frames[i].waiting = false;
   }
 
   ecu.dtc = 0;  // No emissions DTCs stored
@@ -133,10 +151,11 @@ uint8_t ecu_simClass::update(void)
 {
   CAN_message_t can_MsgRx,can_MsgTx;
 
-  // Process any ongoing ISO-TP transfers
+  // Answers whose time has come, then any ongoing ISO-TP transfers
+  send_due_frames();
   isotp_process_transfers();
 
-  if(can1.readMB(can_MsgRx))
+  if(can1.readFIFO(can_MsgRx))
   {
      Serial.print(can_MsgRx.id,HEX);Serial.print(" len:");
      Serial.print(can_MsgRx.len);Serial.print(" ");
@@ -150,8 +169,9 @@ uint8_t ecu_simClass::update(void)
      Serial.print(can_MsgRx.buf[7]);Serial.println(" ");
      
      // The simulator is on 11-bit ids and a request is a data frame. The CAN
-     // library also hands over frames with a 29-bit id and remote frames
-     // (which carry no data): neither is addressed to a simulated ECU.
+     // library can also hand over frames with a 29-bit id and remote frames
+     // (which carry no data): neither is addressed to a simulated ECU. The
+     // filters set in init() keep them out already.
      if (can_MsgRx.flags.extended || can_MsgRx.flags.remote) {
          return 0;
      }
@@ -222,6 +242,7 @@ uint8_t ecu_simClass::update(void)
             if (addressed(ecu_reply_ids[i]) &&
                 (request_target != 0 || ecu_has_service(ecu_reply_ids[i], can_MsgRx.buf[1]))) {
                 isotp_tx[i].state = ISOTP_IDLE;
+                later_frames[i].waiting = false;
             }
         }
 
@@ -260,6 +281,37 @@ bool ecu_simClass::addressed(uint16_t reply_id) {
 void ecu_simClass::send_frame(const CAN_message_t& frame) {
     if (addressed(frame.id)) {
         can1.write(frame);
+    }
+}
+
+// The same, wait_ms after the request. update() sends it, so the main loop goes
+// on reading the bus meanwhile. When only this ECU was asked there is no other
+// answer to keep a distance from: sent at once.
+void ecu_simClass::send_frame_later(const CAN_message_t& frame, uint32_t wait_ms) {
+    if (!addressed(frame.id)) {
+        return;
+    }
+    if (request_target != 0) {
+        can1.write(frame);
+        return;
+    }
+    for (uint8_t i = 0; i < ECU_COUNT; i++) {
+        if (ecu_reply_ids[i] == frame.id) {
+            later_frames[i].frame = frame;
+            later_frames[i].start = millis();
+            later_frames[i].wait_ms = wait_ms;
+            later_frames[i].waiting = true;
+        }
+    }
+}
+
+// Called from update(): put the answers on the bus whose time has come
+void ecu_simClass::send_due_frames(void) {
+    for (uint8_t i = 0; i < ECU_COUNT; i++) {
+        if (later_frames[i].waiting && millis() - later_frames[i].start >= later_frames[i].wait_ms) {
+            later_frames[i].waiting = false;
+            can1.write(later_frames[i].frame);
+        }
     }
 }
 

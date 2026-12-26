@@ -12,9 +12,7 @@ uint16_t flash_led_tick = 0;
 // ---- simulator control -----------------------------------------------------
 
 void sim_reset() {
-    fake::bus.to_ecu.clear();
-    fake::bus.from_ecu.clear();
-    fake::bus.sent_ms.clear();
+    fake::bus = fake::Bus();
     memset(fake::pin_level, 0, sizeof(fake::pin_level));
     memset(fake::button_press, 0, sizeof(fake::button_press));
     fake::random_offset = 0;
@@ -120,7 +118,7 @@ Exchange request(uint32_t id, const std::vector<uint8_t>& payload) {
     std::map<uint32_t, Reassembly> open;
     size_t seen = fake::bus.from_ecu.size();
     uint32_t asked_ms = fake::now_ms;
-    fake::bus.to_ecu.push_back(make_frame(id, single_frame));
+    fake::bus.arrive(make_frame(id, single_frame));
 
     // 400 ms of fake time is far more than any reply here needs (at most
     // three ECUs sending seven frames each, one frame per millisecond).
@@ -158,7 +156,7 @@ Exchange request(uint32_t id, const std::vector<uint8_t>& payload) {
                     reply.data.assign(frame.buf + 2, frame.buf + 8);
                     open[frame.id] = Reassembly{exchange.replies.size(), total, 1};
                     // Flow control: continue, no block limit, no separation time.
-                    fake::bus.to_ecu.push_back(make_frame(frame.id - 8, {0x30, 0x00, 0x00}));
+                    fake::bus.arrive(make_frame(frame.id - 8, {0x30, 0x00, 0x00}));
                 }
                 exchange.replies.push_back(reply);
             } else if (pci == 0x2) {  // consecutive frame

@@ -483,7 +483,7 @@ const dtc_definition_t DTC_LIBRARY[] = {
 
 ### Performance
 
-- [ ] Replace `delay()` with non-blocking timing
+- [x] Replace `delay()` with non-blocking timing
 - [ ] Optimize CAN message processing
 - [ ] Memory usage optimization
 - [ ] Response time benchmarking

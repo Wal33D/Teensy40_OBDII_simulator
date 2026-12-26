@@ -40,7 +40,8 @@ std::string hex(const std::vector<uint8_t>& bytes);
 
 // Put one frame on the bus exactly as given (padded with 00 to 8 bytes), run
 // update() once and return the frames the simulator sent. No flow control is
-// answered, so a multi-frame reply stops after its first frame.
+// answered, so a multi-frame reply stops after its first frame. The receive
+// filters are passed by: update() sees any frame.
 std::vector<CAN_message_t> send_raw(uint32_t id, const std::vector<uint8_t>& bytes);
 
 // The same with a frame the test built itself (DLC below 8, 29-bit id, remote).

@@ -315,6 +315,12 @@ class ecu_simClass
   // Put one single-frame answer (frame.id = the ECU's reply id) on the bus.
   // Nothing is sent when that ECU is not addressed by the request.
   void send_frame(const CAN_message_t& frame);
+  // The same, wait_ms after the request, without holding up the main loop. Used
+  // when several ECUs answer one 0x7DF request. Sent at once when only this ECU
+  // was asked; dropped when this ECU takes a new request before the time is up.
+  void send_frame_later(const CAN_message_t& frame, uint32_t wait_ms);
+  // Called from update(): sends the frames of send_frame_later() that are due
+  void send_due_frames(void);
   // Send one complete response message (response id first) from one ECU:
   // a single frame up to 7 bytes, an ISO-TP multi-frame transfer above that.
   // Nothing is sent when that ECU is not addressed by the request.

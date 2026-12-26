@@ -145,9 +145,6 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[7] = 0x00;  // Padding
             ecu_sim->send_frame(can_MsgTx);
 
-            // Small delay between ECU responses (realistic timing)
-            delay(5);
-
             // TCM - Transmission Control Module response (0x7E9)
             can_MsgTx.id = PID_REPLY_TRANS;
             can_MsgTx.buf[0] = 0x06;  // Single frame, 6 bytes
@@ -157,9 +154,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            ecu_sim->send_frame(can_MsgTx);
-
-            delay(5);
+            ecu_sim->send_frame_later(can_MsgTx, 5);  // ms after the request
 
             // FPCM - Fuel Pump Control Module response (0x7EB)
             can_MsgTx.id = PID_REPLY_CHASSIS;
@@ -170,7 +165,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0x00;
             can_MsgTx.buf[6] = 0x00;
             can_MsgTx.buf[7] = 0x00;  // Padding
-            ecu_sim->send_frame(can_MsgTx);
+            ecu_sim->send_frame_later(can_MsgTx, 10);  // ms after the request
             break;
 
         case VIN_REQUEST:  // 0x02 - Vehicle Identification Number
@@ -351,8 +346,6 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[7] = 0x39;
             ecu_sim->send_frame(can_MsgTx);
 
-            delay(5);  // Realistic delay between ECU responses
-
             // TCM - Transmission Control Module CVN
             can_MsgTx.id = PID_REPLY_TRANS;
             can_MsgTx.buf[0] = 0x07;  // Single frame, 7 bytes: 49 06 01 + 4 CVN bytes
@@ -362,9 +355,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xEF;
             can_MsgTx.buf[6] = 0x71;
             can_MsgTx.buf[7] = 0xAD;
-            ecu_sim->send_frame(can_MsgTx);
-
-            delay(5);  // Realistic delay between ECU responses
+            ecu_sim->send_frame_later(can_MsgTx, 5);  // ms after the request
 
             // FPCM - Fuel Pump Control Module CVN
             can_MsgTx.id = PID_REPLY_CHASSIS;
@@ -375,7 +366,7 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             can_MsgTx.buf[5] = 0xD7;
             can_MsgTx.buf[6] = 0xFF;
             can_MsgTx.buf[7] = 0x6C;
-            ecu_sim->send_frame(can_MsgTx);
+            ecu_sim->send_frame_later(can_MsgTx, 10);  // ms after the request
             break;
 
         case ECU_NAME_REQUEST:  // 0x0A - ECU Name
