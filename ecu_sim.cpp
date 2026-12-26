@@ -226,11 +226,15 @@ uint8_t ecu_simClass::update(void)
         // send_response() drop those of ECUs that were not asked.
         request_target = (can_MsgRx.id == PID_REQUEST) ? 0 : can_MsgRx.id + 8;
 
-        // A new request ends what the ECUs it is sent to were still sending:
+        // A new request ends what the ECUs that take it were still sending:
         // the tester has moved on, and no frame of an old answer may turn
-        // up in the middle of the new exchange.
+        // up in the middle of the new exchange. On 0x7DF an ECU without the
+        // service ignores the request and goes on sending (TesterPresent
+        // 3E 80 stops nobody). On its own request id it answers in any case,
+        // if only with a refusal, so the old answer ends there too.
         for (uint8_t i = 0; i < ECU_COUNT; i++) {
-            if (addressed(ecu_reply_ids[i])) {
+            if (addressed(ecu_reply_ids[i]) &&
+                (request_target != 0 || ecu_has_service(ecu_reply_ids[i], can_MsgRx.buf[1]))) {
                 isotp_tx[i].state = ISOTP_IDLE;
             }
         }
