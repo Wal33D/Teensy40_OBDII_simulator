@@ -1,6 +1,7 @@
 // Service 02 (freeze frame) on CAN, SAE J1979:
 //   request   02 <PID> <frame number>
 //   response  42 <PID> <frame number> <data>
+// One request holds up to three PID / frame number pairs, answered in one message.
 // PID 02 is the DTC that caused the frame to be stored (00 00 when none is).
 #include "harness.h"
 
@@ -128,4 +129,46 @@ TEST(mode_02_mode_04_clears_the_frames) {
     request(0x7DF, {0x04});
     CHECK_EQ(freeze(0x02), "42 02 00 00 00");
     CHECK_EQ(request(0x7DF, {0x02, 0x0C, 0x00}).frames.size(), 0);
+}
+
+// The answer to one pair without the leading 42.
+static std::string part(uint8_t pid, uint8_t frame = 0x00) {
+    return freeze(pid, frame).substr(3);
+}
+
+TEST(mode_02_two_or_three_pairs_are_answered_in_one_message) {
+    store_freeze_frames();
+
+    // 42 0D 00 ss 05 00 tt: seven bytes, a single frame.
+    Exchange x = request(0x7DF, {0x02, 0x0D, 0x00, 0x05, 0x00});
+    CHECK_EQ(x.frames.size(), 1);
+    CHECK_EQ(x.payload(0x7E8), "42 " + part(0x0D) + " " + part(0x05));
+
+    // Eight bytes and more: one multi-frame message, in the order of the request.
+    x = request(0x7DF, {0x02, 0x0C, 0x00, 0x0D, 0x00});
+    CHECK_EQ(x.replies.size(), 1);
+    CHECK_EQ(x.payload(0x7E8), "42 " + part(0x0C) + " " + part(0x0D));
+    x = request(0x7E0, {0x02, 0x10, 0x00, 0x0C, 0x00, 0x14, 0x00});
+    CHECK_EQ(x.replies.size(), 1);
+    CHECK_EQ(x.payload(0x7E8), "42 " + part(0x10) + " " + part(0x0C) + " " + part(0x14));
+
+    // The longest answer: 1 + 3 x 6 bytes.
+    x = request(0x7DF, {0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00});
+    CHECK_EQ(x.payload(0x7E8), "42 00 00 48 19 90 00 00 01 48 19 90 00 00 00 48 19 90 00");
+
+    // Each pair has its own frame number.
+    x = request(0x7DF, {0x02, 0x02, 0x00, 0x02, 0x01});
+    CHECK_EQ(x.payload(0x7E8), "42 02 00 01 00 02 01 02 00");  // P0100, P0200
+}
+
+TEST(mode_02_pairs_without_an_answer_are_left_out) {
+    // No frame stored: only the DTC (00 00) is there.
+    CHECK_EQ(request(0x7DF, {0x02, 0x0C, 0x00, 0x02, 0x00}).payload(0x7E8), "42 02 00 00 00");
+    CHECK_EQ(request(0x7DF, {0x02, 0x0C, 0x00, 0x05, 0x00}).frames.size(), 0);
+
+    store_freeze_frames();
+    // PID 01 is not in the frames, frame 2 does not exist.
+    CHECK_EQ(request(0x7DF, {0x02, 0x01, 0x00, 0x05, 0x00, 0x0D, 0x02}).payload(0x7E8),
+             "42 " + part(0x05));
+    CHECK_EQ(request(0x7DF, {0x02, 0x01, 0x00, 0x0C, 0x02}).frames.size(), 0);
 }
