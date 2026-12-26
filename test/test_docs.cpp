@@ -4,6 +4,9 @@
 // statements that were wrong once and must not come back.
 #include "harness.h"
 
+#include <cmath>
+#include <cstdlib>
+#include <dirent.h>
 #include <fstream>
 #include <sys/stat.h>
 
@@ -196,11 +199,130 @@ TEST(docs_readme_feeds_the_transceiver_5v_and_its_logic_3v3) {
     CHECK_EQ(line_with(readme, "->  VCC"), "");
 }
 
+// The "Adding New Modes" steps, followed to the letter: the #define goes into a
+// copy of ecu_sim.h, the handler into modes/mode_08.cpp, and it has to compile.
+TEST(docs_readme_recipe_for_a_new_mode_compiles) {
+    std::string readme = read_file("README.md");
+    size_t recipe = readme.find("### Adding New Modes");
+    std::vector<std::string> blocks;
+    for (int i = 0; i < 2 && recipe != std::string::npos; i++) {
+        size_t from = readme.find("```cpp\n", recipe);
+        size_t to = from == std::string::npos ? from : readme.find("```", from + 7);
+        if (to == std::string::npos) break;
+        blocks.push_back(readme.substr(from + 7, to - from - 7));
+        recipe = to + 3;
+    }
+    CHECK_EQ(blocks.size(), 2);
+    if (blocks.size() != 2) return;
+    CHECK(has(blocks[0], "#define MODE8 "));
+    CHECK(has(blocks[1], "ModeRegistrar mode_08_registrar"));
+
+    const std::string dir = "build/host-test/recipe";
+    CHECK_EQ(system(("mkdir -p " + dir + "/modes").c_str()), 0);
+    std::string header = read_file("ecu_sim.h");
+    size_t modes = header.find("#define MODE9 ");
+    CHECK(modes != std::string::npos);
+    if (modes == std::string::npos) return;
+    std::ofstream(dir + "/ecu_sim.h") << header.insert(modes, blocks[0]);
+    std::ofstream(dir + "/mode_registry.h") << read_file("mode_registry.h");
+    std::ofstream(dir + "/modes/mode_08.cpp") << blocks[1];
+
+    const char* cxx = getenv("HOST_CXX");
+    CHECK_EQ(system((std::string(cxx && *cxx ? cxx : "clang++") +
+                     " -std=c++17 -fsyntax-only -Itest/fake " + dir + "/modes/mode_08.cpp").c_str()), 0);
+}
+
+TEST(docs_readme_file_list_has_every_mode) {
+    std::string readme = read_file("README.md");
+    DIR* dir = opendir("modes");
+    CHECK(dir != nullptr);
+    if (!dir) return;
+    while (dirent* entry = readdir(dir)) {
+        std::string name = entry->d_name;
+        if (name[0] != '.' && !has(readme, "── " + name))
+            test_fail(__FILE__, __LINE__, "README.md does not list modes/" + name);
+    }
+    closedir(dir);
+}
+
+// The PID count is what the three bitmaps announce, without PID 20 and 40
+// (bitmaps themselves).
+TEST(docs_pid_count_is_what_the_bitmaps_announce) {
+    int pids = -2;
+    for (uint8_t base : {0x00, 0x20, 0x40}) {
+        std::vector<uint8_t> reply = request(0x7DF, {0x01, base}).bytes(0x7E8);
+        CHECK_EQ(reply.size(), 6);
+        for (size_t i = 2; i < reply.size(); i++)
+            for (int bit = 0; bit < 8; bit++) pids += (reply[i] >> bit) & 1;
+    }
+    std::string count = to_text(pids);
+    CHECK(has(read_file("README.md"), "(" + count + " PIDs Implemented)"));
+    CHECK(has(read_file("README.md"), "Current Powertrain Data (" + count + " PIDs)"));
+    CHECK(has(read_file("docs/MODE_01.md"), "Supported PIDs (" + count + " Total)"));
+    CHECK(has(read_file("ROADMAP.md"), "**Total PIDs Implemented:** " + count + " "));
+    CHECK(has(read_file("ecu_sim.h"), "(" + count + " PIDs)"));
+}
+
+// The RPM and speed ranges in the mode 01 guide, measured: each state is picked
+// with random(0, 5), then polled with the low and the high end of every random().
+TEST(docs_driving_state_ranges_are_those_of_the_simulation) {
+    std::string guide = read_file("docs/MODE_01.md");
+    auto poll = [](uint8_t pid) {
+        advance(101);
+        std::vector<uint8_t> reply = request(0x7DF, {0x01, pid}).bytes(0x7E8);
+        if (reply.size() == 4) return (int)lround((reply[2] * 256 + reply[3]) / 4.0);
+        return reply.size() == 3 ? (int)reply[2] : -1;
+    };
+    auto number = [](int n) {
+        std::string text = to_text(n);
+        return n < 1000 ? text : text.insert(text.size() - 3, ",");
+    };
+    struct { int state; const char* name; const char* speed; } states[] = {
+        {0, "### 1. IDLE State", ""}, {1, "### 2. CITY State", "range"},
+        {2, "### 3. ACCELERATING State", ""}, {3, "### 4. HIGHWAY State", "range"},
+    };
+    for (const auto& s : states) {
+        fake::random_offset = s.state;
+        advance(10001);
+        poll(0x0C);
+        fake::random_offset = 0;
+        int rpm_low = poll(0x0C), speed_low = poll(0x0D);
+        fake::random_offset = 1000;
+        int rpm_high = poll(0x0C), speed_high = poll(0x0D);
+
+        size_t at = guide.find(s.name);
+        CHECK(at != std::string::npos);
+        if (at == std::string::npos) continue;
+        std::string section = guide.substr(at, guide.find("\n### ", at + 1) - at);
+        CHECK_EQ(line_with(section, "**RPM**"),
+                 "- **RPM**: " + number(rpm_low) + "-" + number(rpm_high));
+        if (*s.speed)
+            CHECK_EQ(line_with(section, "**Speed**"),
+                     "- **Speed**: " + to_text(speed_low) + "-" + to_text(speed_high) + " km/h");
+    }
+    fake::random_offset = 0;  // leave the simulation in idle
+    advance(10001);
+    poll(0x0C);
+}
+
 TEST(docs_do_not_repeat_statements_the_code_contradicts) {
     struct { const char* file; const char* wrong; const char* why; } stale[] = {
         {"README.md", "100% SAE J1979", "no such claim while protocol gaps are known"},
         {"README.md", "**100%**", "no such claim while protocol gaps are known"},
         {"README.md", "your vehicle's OBD-II port", "the simulator must not be put on a car's bus"},
+        {"ROADMAP.md", "100% OBD-II", "no such claim while protocol gaps are known"},
+        {"ROADMAP.md", "100% SAE J1979", "no such claim while protocol gaps are known"},
+        {"ROADMAP.md", "100% Complete", "no such claim while protocol gaps are known"},
+        {"ROADMAP.md", "Zero protocol violations", "no such claim while protocol gaps are known"},
+        {"README.md", "even after fault clears", "the second SW1 press clears the frames"},
+        {"README.md", "persistence until Mode 04", "SW1 and a power cycle clear the frames too"},
+        {"docs/MODE_02.md", "power cycles", "init() clears the frames"},
+        {"docs/MODE_02.md", "Survives Power Loss", "init() clears the frames"},
+        {"docs/MODE_02.md", "**ONLY**", "SW1 and a power cycle clear the frames too"},
+        {"docs/MODE_02.md", "`42 0C [RPM]`", "the frame number follows the PID"},
+        {"docs/MODE_02.md", "`42 0D [speed]`", "the frame number follows the PID"},
+        {"docs/MODE_01.md", "All Mode 01 values are based on", "six of them are simulated"},
+        {"README.md", "All simulated values", "six of them come from random()"},
         {"README.md", "120 km/h", "the driving simulation never goes above 80 km/h"},
         {"README.md", "3500 RPM", "the driving simulation stays below 1,900 RPM"},
         {"README.md", "Heartbeat (500ms", "the built-in LED toggles once a second"},

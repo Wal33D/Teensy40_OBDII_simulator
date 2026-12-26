@@ -23,7 +23,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Mode 01 PID 56 and 58** are named long term secondary O2 trim (they were called short term, which is 55 and 57); the bytes sent are the same
 - **Mode 09 InfoType 14** is named distance since the EVAP monitoring decision (it was called auxiliary I/O status, with an invented bit table); the bytes sent are the same
 - **Wiring**: the README connects the MCP2562 to 5 V (VDD), 3.3 V (VIO) and GND (STBY); it showed 3.3 V as the supply, below the chip's 4.5 V minimum
-- **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)
+- **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning, how to add a mode, what clears the freeze frames, PID count, where the values come from)
 
 ## Changes from Original Fork
 
@@ -112,7 +112,7 @@ Added 36 new PIDs:
 - **Data accuracy**: Based on real Mercedes-Benz captures
 
 ### Data Source
-All values except the VIN, which is invented, are based on real vehicle data captured from:
+The fixed values except the VIN, which is invented, come from a real vehicle; RPM, speed, load, throttle, MAF and O2 voltage are simulated:
 - **Vehicle**: Mercedes-Benz
 - **VIN**: 4JGDA5HB5JB000000
 - **Driving conditions**: Idle, City, Highway, Braking

@@ -20,7 +20,7 @@
  * OBD-II MODES IMPLEMENTATION STATUS:
  *
  * Mode 01 (0x01) - Request Current Powertrain Data
- *   STATUS: FULLY IMPLEMENTED (44 PIDs)
+ *   STATUS: FULLY IMPLEMENTED (46 PIDs)
  *   PURPOSE: Access to current LIVE emissions-related data values.
  *   NOTE: Must be actual readings, not default/substitute values.
  *

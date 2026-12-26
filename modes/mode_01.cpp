@@ -142,7 +142,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 break;
 
             case CITY:
-                // City: 987-1,025 RPM, 15-49 km/h
+                // City: 988-1,025 RPM, 15-49 km/h
                 ecu.engine_rpm = 0x0FA0 + random(-50, 100);
                 ecu.vehicle_speed = 0x0F + random(0, 0x23);
                 ecu.engine_load = 0x50 + random(-5, 10);     // ~32%

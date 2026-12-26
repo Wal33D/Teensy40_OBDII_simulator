@@ -20,7 +20,7 @@ TEST_DEPS    := $(wildcard *.h modes/*.cpp test/*.h test/fake/*.h)
 .PHONY: test clean-test
 
 test: $(TEST_BIN)
-	$(TEST_BIN) $(T)
+	HOST_CXX="$(HOST_CXX)" $(TEST_BIN) $(T)
 
 $(TEST_BIN): $(FIRMWARE_SRC) $(TEST_SRC) $(TEST_DEPS) Makefile
 	@mkdir -p $(TEST_BUILD)

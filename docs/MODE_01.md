@@ -17,9 +17,9 @@ Mode 01 serves several critical functions in the OBD-II emissions monitoring pro
 5. **Monitor Status**: Shows which emissions readiness monitors have completed their self-tests
 6. **Drive Cycle Preparation**: Helps technicians prepare vehicles for I/M (Inspection and Maintenance) testing
 
-## Supported PIDs (45 Total)
+## Supported PIDs (46 Total)
 
-This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data and SAE J1979 specifications.
+This implementation has 46 data PIDs, plus the three bitmaps (0x00, 0x20, 0x40) that announce them. Most values are fixed ones from a logged Mercedes-Benz; RPM, speed, load, throttle, MAF and O2 voltage come from the driving simulation below.
 
 ### PID Support Indicators (PIDs 0x00, 0x20, 0x40)
 
@@ -121,7 +121,7 @@ This implementation includes 45 PIDs based on real Mercedes-Benz vehicle data an
 - **Description**: Mass air flow sensor reading
 - **Formula**: `((A × 256) + B) / 100` (g/s)
 - **Data Range**: 0-655.35 g/s
-- **Example**: Scales dynamically with RPM (2-25 g/s typical)
+- **Example**: Follows the simulated RPM: about 1.5 g/s at idle, 4.5 g/s accelerating
 - **Emissions Relevance**: Primary input for fuel delivery calculation
 
 #### PID 0x11 - Throttle Position
@@ -473,15 +473,15 @@ The simulator accurately reproduces multi-ECU behavior found in real vehicles:
 
 ## Dynamic Driving Simulation States
 
-The simulator cycles through five realistic driving states every 10 seconds with smooth value transitions:
+While Mode 01 is polled, the simulator picks one of five driving states at random every 10 seconds. The ranges below are those of the code:
 
 ### 1. IDLE State
 **Characteristics:**
-- **RPM**: 600-650 (oscillating around 612 RPM baseline)
+- **RPM**: 607-619
 - **Speed**: 0 km/h
 - **Load**: ~24% (0x3D ± variation)
 - **Throttle**: 11.8% (0x1E)
-- **MAF**: Minimal airflow (~2 g/s)
+- **MAF**: about 1.5 g/s
 - **O2 Voltage**: 0.35-0.55V oscillating
 
 **Emissions Behavior:**
@@ -491,12 +491,12 @@ The simulator cycles through five realistic driving states every 10 seconds with
 
 ### 2. CITY State
 **Characteristics:**
-- **RPM**: 1000-1500 (variable)
-- **Speed**: 15-50 km/h
-- **Load**: ~35% (0x50 ± variation)
+- **RPM**: 988-1,025
+- **Speed**: 15-49 km/h
+- **Load**: ~32% (0x50 ± variation)
 - **Throttle**: 25% (0x40)
-- **MAF**: 8-12 g/s
-- **O2 Voltage**: Active oscillation
+- **MAF**: about 2.5 g/s
+- **O2 Voltage**: 0.35-0.55V oscillating
 
 **Emissions Behavior:**
 - EPA FTP-75 urban cycle simulation
@@ -505,12 +505,12 @@ The simulator cycles through five realistic driving states every 10 seconds with
 
 ### 3. ACCELERATING State
 **Characteristics:**
-- **RPM**: 1800-2500 (increasing)
-- **Speed**: Ramping up to 80 km/h
+- **RPM**: 1,775-1,850
+- **Speed**: rises 2 km/h per step, up to 80 km/h
 - **Load**: ~50% (0x80 ± variation)
 - **Throttle**: 50% (0x80)
-- **MAF**: 18-22 g/s
-- **O2 Voltage**: Momentary rich bias
+- **MAF**: about 4.5 g/s
+- **O2 Voltage**: 0.35-0.55V oscillating
 
 **Emissions Behavior:**
 - Power enrichment phase
@@ -519,12 +519,12 @@ The simulator cycles through five realistic driving states every 10 seconds with
 
 ### 4. HIGHWAY State
 **Characteristics:**
-- **RPM**: 1600 (steady, from Mercedes data)
-- **Speed**: 78-79 km/h (cruise)
+- **RPM**: 1,588-1,612
+- **Speed**: 77-79 km/h
 - **Load**: ~38% (0x60 ± variation)
 - **Throttle**: 29% (0x4A)
-- **MAF**: 14-16 g/s
-- **O2 Voltage**: Stable oscillation
+- **MAF**: about 4 g/s
+- **O2 Voltage**: 0.35-0.55V oscillating
 
 **Emissions Behavior:**
 - HWFET cycle conditions
@@ -534,22 +534,19 @@ The simulator cycles through five realistic driving states every 10 seconds with
 
 ### 5. BRAKING State
 **Characteristics:**
-- **RPM**: Decreasing (down to idle)
-- **Speed**: Decreasing (down to 0)
-- **Load**: Low (~12%, 0x20)
+- **RPM**: falls 20 RPM per step, down to idle
+- **Speed**: falls 3 km/h per step, down to 0
+- **Load**: 12.5% (0x20)
 - **Throttle**: 0% (0x00)
-- **MAF**: Minimal
-- **O2 Voltage**: >0.8V (lean)
+- **MAF**: follows the RPM
+- **O2 Voltage**: 0.35-0.55V oscillating (not modeled for braking)
 
 **Emissions Behavior:**
-- Decel Fuel Cut-Off (DFCO) active
-- Zero fuel consumption
-- O2 shows lean condition
-- Engine braking mode
+- A real engine cuts the fuel here (DFCO) and its O2 sensors read lean; the simulator does not model this
 
 ### Value Update Mechanism
-- **State Change**: Every 10 seconds (randomized selection)
-- **Value Updates**: Every 100ms for smooth transitions
+- **State Change**: Every 10 seconds (randomized selection); values jump to the range of the new state
+- **Value Updates**: A Mode 01 request at least 100 ms after the last update takes one step
 - **Correlations**: RPM/Speed/Load/Throttle properly linked
 - **Randomization**: ± variation to simulate real sensor noise
 - **O2 Oscillation**: Continuous rich/lean cycling at 0.35-0.55V
@@ -753,7 +750,7 @@ Mode 01 data integrates with other OBD-II modes:
 
 ## Data Source and Validation
 
-All Mode 01 values are based on **real Mercedes-Benz vehicle data**:
+The fixed Mode 01 values come from a **logged Mercedes-Benz**. RPM, speed, load, throttle, MAF and O2 voltage do not: the driving simulation computes them with `random()` in the ranges listed above.
 
 - **Vehicle**: Mercedes-Benz (simulated VIN: 4JGDA5HB5JB000000, serial invented)
 - **Data Points**: 7,510+ logged OBD-II responses
