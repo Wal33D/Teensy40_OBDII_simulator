@@ -208,23 +208,33 @@ Each OBD-II mode has detailed documentation with protocol specifications, formul
 ## Hardware Requirements
 
 - **Teensy 4.0** microcontroller
-- **CAN Bus transceiver** (MCP2562 or similar)
+- **CAN Bus transceiver**: MCP2562 (5 V supply, separate VIO pin for 3.3 V logic)
 - **OBD-II connector** wiring
 - Optional: Status LEDs (red/green)
 
 ### Pin Connections
 ```
-Teensy 4.0    ->  CAN Transceiver
-Pin 22 (CTX1) ->  TXD
-Pin 23 (CRX1) ->  RXD
-GND           ->  GND
-3.3V          ->  VCC
+Teensy 4.0    ->  MCP2562 (8-pin DIP/SOIC)
+Pin 22 (CTX1) ->  TXD  (pin 1)
+Pin 23 (CRX1) ->  RXD  (pin 4)
+GND           ->  VSS  (pin 2)
+VIN (5V)      ->  VDD  (pin 3)
+3.3V          ->  VIO  (pin 5)
+GND           ->  STBY (pin 8)
+
+OBD-II socket ->  MCP2562
+Pin 6         ->  CANH (pin 7)
+Pin 14        ->  CANL (pin 6)
 
 Status LEDs:
 Pin 13        ->  Built-in LED
 Pin 9         ->  Red LED (optional)
 Pin 8         ->  Green LED (optional)
 ```
+
+- **VDD needs 4.5 to 5.5 V** (Microchip datasheet DS20005167): it does not work from 3.3 V. VIN carries the 5 V of the USB port.
+- **VIO sets the logic level** and goes to 3.3 V: the Teensy 4.0 pins do not tolerate 5 V. A transceiver without such a pin (the MCP2561, for example) drives RXD at 5 V; use a 3.3 V transceiver instead of it.
+- **STBY must be tied to GND**: left open, the chip pulls it high and stays in standby, where it does not transmit.
 
 ## Installation
 

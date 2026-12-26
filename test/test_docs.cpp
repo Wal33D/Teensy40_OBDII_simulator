@@ -186,6 +186,16 @@ TEST(docs_call_infotype_14_the_evap_decision_distance) {
                 test_fail(__FILE__, __LINE__, std::string(path) + " still says " + wrong);
 }
 
+// MCP2562 datasheet (DS20005167): VDD 4.5 to 5.5 V, VIO 1.8 to 5.5 V, STBY
+// high (its internal pull-up) = standby.
+TEST(docs_readme_feeds_the_transceiver_5v_and_its_logic_3v3) {
+    std::string readme = read_file("README.md");
+    CHECK(has(line_with(readme, "->  VDD"), "5V"));
+    CHECK(has(line_with(readme, "->  VIO"), "3.3V"));
+    CHECK(has(line_with(readme, "->  STBY"), "GND"));
+    CHECK_EQ(line_with(readme, "->  VCC"), "");
+}
+
 TEST(docs_do_not_repeat_statements_the_code_contradicts) {
     struct { const char* file; const char* wrong; const char* why; } stale[] = {
         {"README.md", "100% SAE J1979", "no such claim while protocol gaps are known"},
