@@ -14,6 +14,10 @@
 struct CAN_message_t {
     uint32_t id = 0;
     uint16_t timestamp = 0;
+    struct {
+        bool extended = false;  // 29-bit identifier
+        bool remote = false;    // remote transmission request, no data
+    } flags;
     uint8_t len = 8;
     uint8_t buf[8] = {0};
 };

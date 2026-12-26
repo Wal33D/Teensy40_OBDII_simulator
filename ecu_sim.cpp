@@ -157,12 +157,21 @@ uint8_t ecu_simClass::update(void)
      Serial.print(can_MsgRx.buf[6]);Serial.print(" ");
      Serial.print(can_MsgRx.buf[7]);Serial.println(" ");
      
+     // The simulator is on 11-bit ids and a request is a data frame. The CAN
+     // library also hands over frames with a 29-bit id and remote frames
+     // (which carry no data): neither is addressed to a simulated ECU.
+     if (can_MsgRx.flags.extended || can_MsgRx.flags.remote) {
+         return 0;
+     }
+
      // Handle ISO-TP Flow Control frames from tester
      // Tester sends flow control on 0x7E0 (ECM), 0x7E1 (TCM), 0x7E3 (FPCM);
      // each one paces the answer of the ECU it is sent to
      if ((can_MsgRx.id >= 0x7E0 && can_MsgRx.id <= 0x7E7) &&
          (can_MsgRx.buf[0] & 0xF0) == ISO_TP_FLOW_CONTROL) {
-         isotp_handle_flow_control(can_MsgRx.id, can_MsgRx.buf);
+         if (can_MsgRx.len >= 3) {  // Flow status, block size and STmin are all there
+             isotp_handle_flow_control(can_MsgRx.id, can_MsgRx.buf);
+         }
          return 0;  // Flow control processed
      }
 
@@ -201,12 +210,15 @@ uint8_t ecu_simClass::update(void)
            return 0;
        }
 
-       // Check if this is a Consecutive Frame from tester
-       if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_CONSEC_FRAME) {
-           // We're receiving consecutive frames from tester
-           // For now, just acknowledge and ignore
-           return 0;
-       }
+        // What is left has to be a single frame (ISO 15765-2): high nibble 0,
+        // low nibble the length of the request, 1 to 7 bytes, all of them
+        // inside the frame. Anything else is ignored: length 0, consecutive
+        // frames, flow control on 0x7DF, reserved PCI types, a frame too
+        // short for its length. Byte 1 is a service only in a valid frame.
+        uint8_t request_len = can_MsgRx.buf[0];
+        if (request_len < 1 || request_len > 7 || can_MsgRx.len <= request_len) {
+            return 0;
+        }
 
         // Who is asked: every ECU (functional, 0x7DF) or the one ECU behind
         // a physical request id (0x7E0 -> 0x7E8, 0x7E1 -> 0x7E9, 0x7E3 -> 0x7EB).
@@ -235,9 +247,7 @@ uint8_t ecu_simClass::update(void)
         // A service the ECU(s) asked do not have. Functional request: no
         // answer. Physical request: the addressed ECU answers
         // 7F <service> 11 (serviceNotSupported) on its own reply id.
-        uint8_t request_len = can_MsgRx.buf[0];  // Single frame: PCI byte = length
-        if (!handled && request_target != 0 &&
-            request_len >= 1 && request_len <= 7) {
+        if (!handled && request_target != 0) {
             uint8_t refusal[3] = { NEGATIVE_RESPONSE, can_MsgRx.buf[1], NRC_SERVICE_NOT_SUPPORTED };
             send_response(refusal, 3, request_target);
         }

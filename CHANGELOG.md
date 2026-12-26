@@ -14,6 +14,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **In-use counters** (`09 08`): the secondary air pair is `00 00 00 00` (was 45,568 completions over 0 conditions); Mode 01 PID 01 and PID 41 report no secondary air monitor and Mode 06 has no results for one
 - **Driving simulation**: speed stops at 0 while braking (it wrapped to 254/255 km/h)
 - **ISO-TP**: one transfer per ECU, so the three ECUs start their multi-frame answers together; flow control "wait" and "overflow" handled
+- **Request frames**: only a valid single frame (length 1 to 7, all of it inside the frame, 11-bit id, not remote) is a request; length 0, reserved PCI types, flow control on 7DF and frames that are too short are ignored (they could clear the codes)
 - **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)
 
 ## Changes from Original Fork
