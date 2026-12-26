@@ -259,8 +259,8 @@ Freeze frames must persist because:
 
 Mode 02 implementation follows SAE J1979 requirements:
 
-- **Request Format**: `02 [PID] [Frame_Number]`
-- **Response Format**: `42 [PID] [Data]`
+- **Request Format**: `02 [PID] [Frame_Number]`, up to three PID / frame number pairs in one request
+- **Response Format**: `42 [PID] [Frame_Number] [Data]`, one message with every pair that has an answer
 - **Frame Numbering**: 0x00 for first DTC, 0x01 for second, etc.
 - **No Data Response**: With no freeze frame stored, PID 02 returns DTC 00 00 and PID 00 the supported PIDs; data PIDs get no response
 
@@ -282,9 +282,9 @@ Communication uses standard OBD-II CAN protocol:
 - **Baud Rate**: 500 kbps
 - **Frame Format**: 11-bit identifier, 8-byte payload
 
-### Single Frame Response
+### Response Frames
 
-All Mode 02 responses fit in single CAN frame (≤7 data bytes):
+The answer to one PID fits in a single CAN frame (≤7 data bytes):
 
 ```
 Byte 0: [Length]     - Number of data bytes
@@ -292,6 +292,14 @@ Byte 1: 0x42         - Mode 02 response
 Byte 2: [PID]        - Requested PID
 Byte 3: [Frame]      - Frame number (echo of the request)
 Byte 4-7: [Data]     - PID-specific data
+```
+
+The answer to two or three PIDs in one request is one message. Above 7 bytes it
+is sent as an ISO-TP multi-frame message (see MODE_09.md for the frames):
+
+```
+Request: 7DF: 05 02 0D 00 05 00 00 00    # speed and coolant temperature, frame 0
+Answer:  7E8: 07 42 0D 00 00 05 00 87    # 0 km/h, 95°C
 ```
 
 No response is sent for a PID that is not in the freeze frame, for a frame

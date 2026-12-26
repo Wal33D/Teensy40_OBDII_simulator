@@ -46,6 +46,9 @@ std::string hex(const std::vector<uint8_t>& bytes);
 // answered, so a multi-frame reply stops after its first frame.
 std::vector<CAN_message_t> send_raw(uint32_t id, const std::vector<uint8_t>& bytes);
 
+// The same with a frame the test built itself (DLC below 8, 29-bit id, remote).
+std::vector<CAN_message_t> send_raw(const CAN_message_t& frame);
+
 // ---- a tester that follows ISO 15765-2 -------------------------------------
 
 // One reassembled reply message from one ECU.

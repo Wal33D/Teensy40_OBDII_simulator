@@ -157,12 +157,21 @@ uint8_t ecu_simClass::update(void)
      Serial.print(can_MsgRx.buf[6]);Serial.print(" ");
      Serial.print(can_MsgRx.buf[7]);Serial.println(" ");
      
+     // The simulator is on 11-bit ids and a request is a data frame. The CAN
+     // library also hands over frames with a 29-bit id and remote frames
+     // (which carry no data): neither is addressed to a simulated ECU.
+     if (can_MsgRx.flags.extended || can_MsgRx.flags.remote) {
+         return 0;
+     }
+
      // Handle ISO-TP Flow Control frames from tester
      // Tester sends flow control on 0x7E0 (ECM), 0x7E1 (TCM), 0x7E3 (FPCM);
      // each one paces the answer of the ECU it is sent to
      if ((can_MsgRx.id >= 0x7E0 && can_MsgRx.id <= 0x7E7) &&
          (can_MsgRx.buf[0] & 0xF0) == ISO_TP_FLOW_CONTROL) {
-         isotp_handle_flow_control(can_MsgRx.id, can_MsgRx.buf);
+         if (can_MsgRx.len >= 3) {  // Flow status, block size and STmin are all there
+             isotp_handle_flow_control(can_MsgRx.id, can_MsgRx.buf);
+         }
          return 0;  // Flow control processed
      }
 
@@ -176,37 +185,34 @@ uint8_t ecu_simClass::update(void)
        digitalWrite(LED_green, HIGH);
        flash_led_tick = 0;
 
-       // Check if this is an ISO-TP First Frame from tester (for receiving multi-frame requests)
-       if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_FIRST_FRAME) {
-           // Multi-frame request from tester - send flow control
-           // Determine which ECU should respond based on request ID
-           uint16_t response_id = PID_REPLY_ENGINE;  // Default to ECM
-           if (can_MsgRx.id == PID_REQUEST_TRANS) {
-               response_id = PID_REPLY_TRANS;  // TCM
-           } else if (can_MsgRx.id == PID_REQUEST_FPCM) {
-               response_id = PID_REPLY_CHASSIS;  // FPCM
-           }
+        // First frame: a request longer than one frame. No service here takes
+        // more than 7 bytes (SAE J1979), so there is no buffer for one. On an
+        // ECU's own id the tester is told so with flow control "overflow" and
+        // sends no more. On 0x7DF only single frames are allowed
+        // (ISO 15765-2): ignored, as is a first frame that is not a full CAN
+        // frame or announces a message that fits in a single frame.
+        if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_FIRST_FRAME) {
+            uint16_t message_len = ((can_MsgRx.buf[0] & 0x0F) << 8) | can_MsgRx.buf[1];
+            if (can_MsgRx.id != PID_REQUEST && can_MsgRx.len == 8 && message_len > 7) {
+                CAN_message_t flowControl;
+                flowControl.id = can_MsgRx.id + 8;  // Reply id of the ECU asked
+                flowControl.len = 8;
+                flowControl.buf[0] = ISO_TP_FLOW_CONTROL | FC_OVERFLOW;  // 0x32
+                for (int i = 1; i < 8; i++) flowControl.buf[i] = 0x00;   // Padding
+                can1.write(flowControl);
+            }
+            return 0;
+        }
 
-           CAN_message_t flowControl;
-           flowControl.id = response_id;
-           flowControl.len = 8;
-           flowControl.buf[0] = ISO_TP_FLOW_CONTROL | FC_CONTINUE;  // 0x30 - Continue to send
-           flowControl.buf[1] = ISO_TP_BS;        // Block size (0 = send all)
-           flowControl.buf[2] = ISO_TP_STMIN;     // Separation time (10ms)
-           for(int i = 3; i < 8; i++) flowControl.buf[i] = 0x00;  // Padding
-           can1.write(flowControl);
-
-           // For now, we don't process multi-frame requests from tester
-           // This would be needed for Mode 0x2E (DynamicallyDefineDataIdentifier) etc.
-           return 0;
-       }
-
-       // Check if this is a Consecutive Frame from tester
-       if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_CONSEC_FRAME) {
-           // We're receiving consecutive frames from tester
-           // For now, just acknowledge and ignore
-           return 0;
-       }
+        // What is left has to be a single frame (ISO 15765-2): high nibble 0,
+        // low nibble the length of the request, 1 to 7 bytes, all of them
+        // inside the frame. Anything else is ignored: length 0, consecutive
+        // frames, flow control on 0x7DF, reserved PCI types, a frame too
+        // short for its length. Byte 1 is a service only in a valid frame.
+        uint8_t request_len = can_MsgRx.buf[0];
+        if (request_len < 1 || request_len > 7 || can_MsgRx.len <= request_len) {
+            return 0;
+        }
 
         // Who is asked: every ECU (functional, 0x7DF) or the one ECU behind
         // a physical request id (0x7E0 -> 0x7E8, 0x7E1 -> 0x7E9, 0x7E3 -> 0x7EB).
@@ -214,11 +220,15 @@ uint8_t ecu_simClass::update(void)
         // send_response() drop those of ECUs that were not asked.
         request_target = (can_MsgRx.id == PID_REQUEST) ? 0 : can_MsgRx.id + 8;
 
-        // A new request ends what the ECUs it is sent to were still sending:
+        // A new request ends what the ECUs that take it were still sending:
         // the tester has moved on, and no frame of an old answer may turn
-        // up in the middle of the new exchange.
+        // up in the middle of the new exchange. On 0x7DF an ECU without the
+        // service ignores the request and goes on sending (TesterPresent
+        // 3E 80 stops nobody). On its own request id it answers in any case,
+        // if only with a refusal, so the old answer ends there too.
         for (uint8_t i = 0; i < ECU_COUNT; i++) {
-            if (addressed(ecu_reply_ids[i])) {
+            if (addressed(ecu_reply_ids[i]) &&
+                (request_target != 0 || ecu_has_service(ecu_reply_ids[i], can_MsgRx.buf[1]))) {
                 isotp_tx[i].state = ISOTP_IDLE;
             }
         }
@@ -235,9 +245,7 @@ uint8_t ecu_simClass::update(void)
         // A service the ECU(s) asked do not have. Functional request: no
         // answer. Physical request: the addressed ECU answers
         // 7F <service> 11 (serviceNotSupported) on its own reply id.
-        uint8_t request_len = can_MsgRx.buf[0];  // Single frame: PCI byte = length
-        if (!handled && request_target != 0 &&
-            request_len >= 1 && request_len <= 7) {
+        if (!handled && request_target != 0) {
             uint8_t refusal[3] = { NEGATIVE_RESPONSE, can_MsgRx.buf[1], NRC_SERVICE_NOT_SUPPORTED };
             send_response(refusal, 3, request_target);
         }

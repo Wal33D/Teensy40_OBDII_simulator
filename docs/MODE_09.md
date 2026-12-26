@@ -165,7 +165,7 @@ The ISO 15765-2 standard defines strict timing requirements:
 - Minimum delay between consecutive frames
 - Range: 0x00-0x7F = 0-127 milliseconds
 - Range: 0xF1-0xF9 = 100-900 microseconds
-- **This implementation uses 10ms default**
+- **This implementation** keeps the STmin of the tester's flow control, and never less than 1 ms
 
 **N_Bs (Timeout for Flow Control):**
 - Maximum time to wait for FC after FF

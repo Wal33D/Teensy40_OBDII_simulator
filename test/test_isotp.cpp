@@ -119,6 +119,53 @@ TEST(isotp_new_request_replaces_answers_that_were_not_finished) {
     CHECK_EQ(x.frames.size(), 12);  // three ECUs x (first frame + three consecutive frames)
 }
 
+// A frame that no ECU takes as a request does not disturb a running answer.
+TEST(isotp_ignored_frames_do_not_stop_a_running_answer) {
+    const std::vector<std::vector<uint8_t>> ignored = {
+        {0x00},                    // no length
+        {0x02, 0x3E, 0x80},        // TesterPresent, no answer wanted
+        {0x01, 0x05},              // a service no ECU has
+        {0x21, 0x01, 0x0C},        // consecutive frame of nothing
+        {0x40, 0x04},              // reserved PCI type
+    };
+    for (const std::vector<uint8_t>& frame : ignored) {
+        send_raw(0x7DF, {0x02, 0x09, 0x08});  // 43 bytes: six consecutive frames
+        size_t first = fake::bus.from_ecu.size();
+        send_raw(0x7E0, {0x30, 0x02, 0x00});  // two of them, then wait
+        advance(5);
+        CHECK_EQ(send_raw(0x7DF, frame).size(), 0);
+        send_raw(0x7E0, fc_continue);
+        advance(10);
+        CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:23 7E8:24 7E8:25 7E8:26");
+    }
+}
+
+// Service 03 on 7DF is for the engine ECU: it ends that ECU's answer, the
+// other two do not have the service and finish theirs.
+TEST(isotp_functional_request_stops_only_the_ecus_that_have_the_service) {
+    send_raw(0x7DF, {0x02, 0x09, 0x04});  // three first frames
+    size_t first = fake::bus.from_ecu.size();
+    CHECK_EQ(send_raw(0x7DF, {0x01, 0x03}).size(), 1);  // 43 00
+    for (uint32_t id : {0x7E0, 0x7E1, 0x7E3}) send_raw(id, fc_continue);
+    advance(10);
+    std::string sent = frames_since(first);
+    CHECK_EQ(sent.substr(0, 6), "7E8:02");
+    CHECK_EQ(sent.find("7E8:21"), std::string::npos);
+    CHECK(sent.find("7E9:21") != std::string::npos && sent.find("7E9:22") != std::string::npos);
+    CHECK(sent.find("7EB:21") != std::string::npos && sent.find("7EB:22") != std::string::npos);
+}
+
+// On its own request id an ECU answers a service it does not have with a
+// refusal; the old answer must not go on behind it.
+TEST(isotp_refused_physical_request_ends_the_answer_of_that_ecu) {
+    send_raw(0x7E1, {0x02, 0x09, 0x04});
+    size_t first = fake::bus.from_ecu.size();
+    send_raw(0x7E1, {0x01, 0x03});  // 7F 03 11
+    send_raw(0x7E1, fc_continue);
+    advance(10);
+    CHECK_EQ(frames_since(first), "7E9:03");
+}
+
 TEST(isotp_block_size_and_separation_time_are_kept_per_ecu) {
     send_raw(0x7DF, {0x02, 0x09, 0x0A});  // 23 bytes each: first frame + 3 consecutive frames
     size_t first = fake::bus.from_ecu.size();

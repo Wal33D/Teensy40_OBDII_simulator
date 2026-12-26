@@ -69,8 +69,12 @@ static CAN_message_t make_frame(uint32_t id, const std::vector<uint8_t>& bytes) 
 }
 
 std::vector<CAN_message_t> send_raw(uint32_t id, const std::vector<uint8_t>& bytes) {
+    return send_raw(make_frame(id, bytes));
+}
+
+std::vector<CAN_message_t> send_raw(const CAN_message_t& frame) {
     size_t seen = fake::bus.from_ecu.size();
-    fake::bus.to_ecu.push_back(make_frame(id, bytes));
+    fake::bus.to_ecu.push_back(frame);
     ecu_sim.update();
     fake::now_ms += 1;
     return std::vector<CAN_message_t>(fake::bus.from_ecu.begin() + seen, fake::bus.from_ecu.end());

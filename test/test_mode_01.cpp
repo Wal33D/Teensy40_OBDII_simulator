@@ -206,10 +206,6 @@ TEST(mode_01_one_pid_requests_are_answered_as_before) {
     CHECK_EQ(x.frames.size(), 1);
     CHECK_EQ((int)x.frames.at(0).buf[0], 0x03);
 
-    // A length byte above 7 is not a valid single frame. It is not read as a
-    // batch (no reading past the frame); the first PID is answered as before.
-    std::vector<CAN_message_t> sent =
-        send_raw(0x7DF, {0x08, 0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F});
-    CHECK_EQ(sent.size(), 1);
-    CHECK_EQ(frame_text(sent.at(0)).substr(0, 12), "7E8 04 41 0C");
+    // A length byte above 7 is not a valid single frame: no answer.
+    CHECK_EQ(send_raw(0x7DF, {0x08, 0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11, 0x0F}).size(), 0);
 }

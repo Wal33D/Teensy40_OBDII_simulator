@@ -196,9 +196,6 @@
 #define FC_CONTINUE         0x00        // Continue to send
 #define FC_WAIT             0x01        // Wait for next flow control
 #define FC_OVERFLOW         0x02        // Buffer overflow
-// ISO-TP timing parameters (milliseconds)
-#define ISO_TP_STMIN        10          // Minimum separation time between frames
-#define ISO_TP_BS           0           // Block size (0 = send all frames)
 
 static const int LED_red = 9;
 static const int LED_green = 8;
