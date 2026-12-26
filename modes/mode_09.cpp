@@ -115,6 +115,10 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         return true;  // Not a request: flow control is handled in ecu_sim.cpp update()
     }
 
+    if (can_MsgRx.buf[0] < 2) {
+        return true;  // No InfoType in the request: no response
+    }
+
     switch(can_MsgRx.buf[2])  // PID is in buf[2]
     {
         case VEH_INFO_SUPPORTED:  // 0x00 - Supported PIDs

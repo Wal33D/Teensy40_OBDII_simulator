@@ -15,6 +15,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Driving simulation**: speed stops at 0 while braking (it wrapped to 254/255 km/h)
 - **ISO-TP**: one transfer per ECU, so the three ECUs start their multi-frame answers together; flow control "wait" and "overflow" handled
 - **Request frames**: only a valid single frame (length 1 to 7, all of it inside the frame, 11-bit id, not remote) is a request; length 0, reserved PCI types, flow control on 7DF and frames that are too short are ignored (they could clear the codes)
+- **Requests without a PID** (length 1) in Modes 01, 02 and 09 get no answer; the padding was read as the PID
 - **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)
 
 ## Changes from Original Fork

@@ -707,6 +707,9 @@ bool handle_mode_01(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
     }
 
     uint8_t request_len = can_MsgRx.buf[0];  // Mode byte + one byte per PID
+    if (request_len < 2) {
+        return true;  // No PID in the request: no response
+    }
     if (request_len < 3) {  // Never above 7: ecu_sim.cpp update() checks the frame
         // One PID, in buf[2]
         return mode_01_answer_pid(can_MsgRx, can_MsgTx, ecu_sim);

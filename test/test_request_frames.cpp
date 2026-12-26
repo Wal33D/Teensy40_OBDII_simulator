@@ -94,3 +94,21 @@ TEST(request_frames_flow_control_must_be_a_whole_11_bit_data_frame) {
     advance(10);
     CHECK_EQ(fake::bus.from_ecu.size(), first + 2);
 }
+
+// The bytes behind the length are padding, whatever they hold.
+TEST(request_frames_without_a_pid_get_no_answer) {
+    press_sw1();
+    for (uint32_t id : {0x7DF, 0x7E0}) {
+        for (uint8_t service : {0x01, 0x02, 0x06, 0x09}) {
+            for (uint8_t behind : {0x00, 0x02, 0x04, 0x0C, 0x55, 0xAA}) {
+                check_ignored(frame_of(id, 8, {0x01, service, behind}));
+            }
+        }
+        check_ignored(frame_of(id, 2, {0x01, 0x01}));  // no padding at all
+    }
+
+    // Services 03, 07 and 0A have no PID: length 1 is the whole request.
+    for (uint8_t service : {0x03, 0x07, 0x0A}) {
+        CHECK_EQ(request(0x7DF, {service}).count(0x7E8), 1);
+    }
+}

@@ -76,6 +76,10 @@ bool handle_mode_02(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
         return false;  // Not our mode, let other handlers try
     }
 
+    if (can_MsgRx.buf[0] < 2) {
+        return true;  // No PID in the request: no response
+    }
+
     uint8_t pid = can_MsgRx.buf[2];
 
     // Extract frame number from request
