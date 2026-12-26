@@ -18,6 +18,9 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Requests without a PID** (length 1) in Modes 01, 02 and 09 get no answer; the padding was read as the PID
 - **ISO-TP**: a frame that an ECU ignores (malformed, or on 7DF a service it does not have, such as TesterPresent) no longer stops its running multi-frame answer
 - **Multi-frame requests** are refused with flow control "overflow" (`32`) on 7E0, 7E1 and 7E3 and ignored on 7DF; they got "continue" (`30 00 0A`) and were then dropped
+- **ISO-TP**: reserved STmin values (80 to F0, FA to FF) wait 127 ms as ISO 15765-2 says (they waited up to 255 ms), and STmin 01 to 7F is counted from the end of a frame, not from its start
+- **Receiving**: only 7DF and 7E0 to 7E7 are let in, through the CAN controller's FIFO (6 frames, in order); any id could fill the 4 mailboxes used before, so a request or flow control could be lost on a busy bus
+- **Several ECUs answering** (`01 00`, `01 04`, `01 05`, `09 00`, `09 06` on 7DF) no longer hold up the main loop for 5 to 30 ms; the answers are still 5 ms apart, and an ECU asked on its own id answers at once
 - **Mode 02** answers up to three PID / frame number pairs of one request in one message; it answered only the first
 - **Freeze frames** hold the values Mode 01 was sending when SW1 was pressed; they held the potentiometer inputs, which Mode 01 does not use (an open input gave 16,383 RPM and 215 C). The potentiometers are no longer read
 - **Mode 01 PID 56 and 58** are named long term secondary O2 trim (they were called short term, which is 55 and 57); the bytes sent are the same

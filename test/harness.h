@@ -40,7 +40,8 @@ std::string hex(const std::vector<uint8_t>& bytes);
 
 // Put one frame on the bus exactly as given (padded with 00 to 8 bytes), run
 // update() once and return the frames the simulator sent. No flow control is
-// answered, so a multi-frame reply stops after its first frame.
+// answered, so a multi-frame reply stops after its first frame. The receive
+// filters are passed by: update() sees any frame.
 std::vector<CAN_message_t> send_raw(uint32_t id, const std::vector<uint8_t>& bytes);
 
 // The same with a frame the test built itself (DLC below 8, 29-bit id, remote).
@@ -70,11 +71,16 @@ struct Exchange {
     std::vector<uint8_t> bytes(uint32_t id) const;
 };
 
+// An ECU has 50 ms to start its answer (P2 CAN, ISO 15765-4); a scanner that
+// waits no longer than that misses a slower one.
+const uint32_t MAX_ANSWER_MS = 50;
+
 // Send an OBD request the way a scanner does: single frame with the length in
 // byte 0, then collect the replies. The length in each reply's PCI decides how
 // many bytes belong to it (padding is dropped), a first frame is answered with
 // flow control "30 00 00" on the ECU's request id (reply id - 8), and
-// consecutive frames must count up from 1.
+// consecutive frames must count up from 1. A single or first frame that comes
+// more than MAX_ANSWER_MS after the request fails the test.
 Exchange request(uint32_t id, const std::vector<uint8_t>& payload);
 
 // ---- tiny test framework ---------------------------------------------------
