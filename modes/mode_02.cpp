@@ -114,9 +114,7 @@ static uint8_t mode_02_answer_pair(uint8_t pid, uint8_t frame_num, uint8_t* out)
             // Format: 2 bytes, the layout of Mode 01 PID 14
             // A = voltage (0-255), formula = A * 0.005 volts
             // B = short term fuel trim, 0xFF = this sensor is not used for trim
-            // The stored value is the 16-bit reading of the O2 pot: its high
-            // byte is the voltage byte (full scale = 1.275 V)
-            out[len++] = (frame.o2_voltage & 0xff00) >> 8;
+            out[len++] = frame.o2_voltage;
             out[len++] = 0xFF;
             break;
 

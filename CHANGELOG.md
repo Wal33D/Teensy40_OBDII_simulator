@@ -19,6 +19,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **ISO-TP**: a frame that an ECU ignores (malformed, or on 7DF a service it does not have, such as TesterPresent) no longer stops its running multi-frame answer
 - **Multi-frame requests** are refused with flow control "overflow" (`32`) on 7E0, 7E1 and 7E3 and ignored on 7DF; they got "continue" (`30 00 0A`) and were then dropped
 - **Mode 02** answers up to three PID / frame number pairs of one request in one message; it answered only the first
+- **Freeze frames** hold the values Mode 01 was sending when SW1 was pressed; they held the potentiometer inputs, which Mode 01 does not use (an open input gave 16,383 RPM and 215 C). The potentiometers are no longer read
 - **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)
 
 ## Changes from Original Fork

@@ -32,7 +32,7 @@ This simulator implements 8 of the 10 OBD-II modes:
 #### Mode 02 - Request Freeze Frame Data (Fully Implemented)
 **Purpose**: Access emissions-related data stored at the moment a DTC was set. Critical for diagnosing intermittent emissions problems.
 
-- Captures exact conditions when emissions fault occurred
+- Captures the values Mode 01 was reporting at the moment SW1 set the fault
 - Stores 2 independent freeze frames for multiple DTCs
 - Preserves data for technician diagnosis even after fault clears
 

@@ -154,7 +154,7 @@ typedef struct {
     unsigned char throttle_position;  // Throttle position during fault
     unsigned char vehicle_speed;      // Speed when fault detected
     unsigned int maf_airflow;         // Airflow reading at fault time
-    unsigned int o2_voltage;          // O2 voltage when DTC set
+    unsigned char o2_voltage;         // O2 voltage when DTC set
     bool data_stored;                 // Valid data flag
     unsigned int dtc_code;            // DTC that triggered capture (P0100/P0200)
 } freeze_frame_t;
@@ -164,29 +164,12 @@ extern freeze_frame_t freeze_frame[2];  // Global storage for 2 frames
 
 ### Data Capture Logic
 
-When a DTC is triggered (button press or fault condition):
-
-```cpp
-// Capture freeze frame for P0100
-freeze_frame[0].coolant_temp = ecu.coolant_temp;
-freeze_frame[0].engine_rpm = ecu.engine_rpm;
-freeze_frame[0].throttle_position = ecu.throttle_position;
-freeze_frame[0].vehicle_speed = ecu.vehicle_speed;
-freeze_frame[0].maf_airflow = ecu.maf_airflow;
-freeze_frame[0].o2_voltage = ecu.o2_voltage;
-freeze_frame[0].data_stored = true;
-freeze_frame[0].dtc_code = 0x0100;  // P0100
-
-// Simultaneously capture freeze frame for P0200
-freeze_frame[1].coolant_temp = ecu.coolant_temp;
-freeze_frame[1].engine_rpm = ecu.engine_rpm;
-freeze_frame[1].throttle_position = ecu.throttle_position;
-freeze_frame[1].vehicle_speed = ecu.vehicle_speed;
-freeze_frame[1].maf_airflow = ecu.maf_airflow;
-freeze_frame[1].o2_voltage = ecu.o2_voltage;
-freeze_frame[1].data_stored = true;
-freeze_frame[1].dtc_code = 0x0200;  // P0200
-```
+The driving simulation keeps its current values in the global `ecu`; Mode 01
+sends them. The press of SW1 that sets the DTCs copies them into both frames
+(`store_freeze_frame()` in `ecu_sim.cpp`), so a frame holds what a scan tool
+was being shown at that moment. The simulation only moves while Mode 01 is
+polled: without a poll since power-up the frames hold a warm idle (612 RPM,
+0 km/h, 95°C). The potentiometers of the skpang board are not read.
 
 ## DTC Association
 

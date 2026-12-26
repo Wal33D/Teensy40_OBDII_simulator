@@ -204,12 +204,8 @@ static const int LED_green = 8;
 static const int SW1 = 6;
 static const int SW2 = 7;
 
-static const int AN1 = 0;
-static const int AN2 = 1;
-static const int AN3 = 2;
-static const int AN4 = 3;
-static const int AN5 = 6;
-static const int AN6 = 7;
+// The potentiometers of the skpang board (analog inputs 0-3, 6 and 7) are not
+// read: every value comes from the driving simulation in modes/mode_01.cpp.
 
 /*
  * ISO-TP Transfer State Machine
@@ -248,15 +244,17 @@ typedef struct {
 
 /*
  * ECU Data Structure
- * Holds current emissions-related sensor values
+ * The current sensor values, in the units of the Mode 01 answers. Written by
+ * the driving simulation, sent by Mode 01, copied into the freeze frames.
  */
 typedef struct{
         unsigned char coolant_temp;      // Affects cold-start emissions
-        unsigned int engine_rpm;          // Engine speed for load calculations
+        unsigned int engine_rpm;          // Engine speed, 1/4 RPM per bit
+        unsigned char engine_load;        // Calculated load, 255 = 100%
         unsigned char throttle_position;  // Throttle affects fuel mixture
         unsigned char vehicle_speed;      // Speed for emissions testing modes
         unsigned int maf_airflow;         // Mass Air Flow for fuel calculations
-        unsigned int o2_voltage;          // O2 sensor for emissions feedback
+        unsigned char o2_voltage;         // O2 sensor, 0.005 V per bit
         unsigned char dtc;                // 1 = the fault is set: confirmed (Mode 03) and
                                           // pending (Mode 07) DTCs stored, MIL on
         unsigned char permanent_dtc;      // 1 = permanent DTCs stored (Mode 0A); Mode 04
@@ -276,7 +274,7 @@ typedef struct{
         unsigned char throttle_position;  // Throttle position during fault
         unsigned char vehicle_speed;      // Speed when emissions fault detected
         unsigned int maf_airflow;         // Airflow reading at fault time
-        unsigned int o2_voltage;          // O2 voltage when DTC set
+        unsigned char o2_voltage;         // O2 voltage when DTC set
         bool data_stored;                 // Flag: freeze frame contains valid data
         unsigned int dtc_code;            // Emissions DTC that triggered capture
 }freeze_frame_t;
@@ -295,7 +293,7 @@ class ecu_simClass
   ecu_simClass();
   uint8_t init(uint32_t baud);
   uint8_t update(void);
-  void update_pots(void);
+  void update_buttons(void);  // SW1: set the fault, take it away
 
   // ISO-TP sender (ISO 15765-2), one transfer per ECU at a time.
   // The transfer context of the ECU that answers on reply_id (NULL: no such ECU)

@@ -14,7 +14,6 @@ uint16_t flash_led_tick = 0;
 void sim_reset() {
     fake::bus.to_ecu.clear();
     fake::bus.from_ecu.clear();
-    memset(fake::analog_raw, 0, sizeof(fake::analog_raw));
     memset(fake::pin_level, 0, sizeof(fake::pin_level));
     memset(fake::button_press, 0, sizeof(fake::button_press));
     fake::random_offset = 0;
@@ -26,11 +25,7 @@ void sim_reset() {
 
 void press_sw1() {
     fake::button_press[SW1] = true;
-    ecu_sim.update_pots();
-}
-
-void set_pot(int analog_pin, int raw) {
-    fake::analog_raw[analog_pin] = raw;
+    ecu_sim.update_buttons();
 }
 
 void advance(uint32_t ms) {

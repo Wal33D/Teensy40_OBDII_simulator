@@ -85,16 +85,12 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
         return false;  // Not our mode, let other handlers try
     }
 
-    // Realistic driving simulation with states
+    // Realistic driving simulation with states. The values live in `ecu`, where
+    // a press of SW1 copies them into the freeze frames (Mode 02).
     enum DriveState { IDLE, CITY, ACCELERATING, HIGHWAY, BRAKING };
     static DriveState driveState = IDLE;
     static unsigned long stateChangeTime = 0;
     static unsigned long lastUpdate = 0;
-    static uint16_t currentRPM = 0x0990;  // 612 RPM idle
-    static uint8_t currentSpeed = 0x00;
-    static uint8_t currentLoad = 0x3E;
-    static uint8_t currentThrottle = 0x1E;
-    static uint8_t o2_voltage = 0x80;  // Oscillating O2 sensor
 
     // Mode 1 responses - simulate multiple ECUs for scanner detection
     can_MsgTx.len = 8;
@@ -138,52 +134,55 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
     if(millis() - lastUpdate > 100) {
         switch(driveState) {
             case IDLE:
-                // Idle: 600-650 RPM, 0 km/h
-                currentRPM = 0x0990 + random(-20, 30);  // 600-650 RPM
-                currentSpeed = 0x00;
-                currentLoad = 0x3D + random(-2, 3);     // ~24%
-                currentThrottle = 0x1E;                 // 11.8%
+                // Idle: 607-619 RPM, 0 km/h
+                ecu.engine_rpm = 0x0990 + random(-20, 30);
+                ecu.vehicle_speed = 0x00;
+                ecu.engine_load = 0x3D + random(-2, 3);      // ~24%
+                ecu.throttle_position = 0x1E;                // 11.8%
                 break;
 
             case CITY:
-                // City: 1000-1500 RPM, 15-50 km/h
-                currentRPM = 0x0FA0 + random(-50, 100);  // ~1000-1500 RPM
-                currentSpeed = 0x0F + random(0, 0x23);   // 15-50 km/h
-                currentLoad = 0x50 + random(-5, 10);     // ~35%
-                currentThrottle = 0x40;                  // 25%
+                // City: 987-1,025 RPM, 15-49 km/h
+                ecu.engine_rpm = 0x0FA0 + random(-50, 100);
+                ecu.vehicle_speed = 0x0F + random(0, 0x23);
+                ecu.engine_load = 0x50 + random(-5, 10);     // ~32%
+                ecu.throttle_position = 0x40;                // 25%
                 break;
 
             case ACCELERATING:
-                // Accelerating: 1800-2500 RPM, increasing speed
-                currentRPM = 0x1C20 + random(-100, 200); // 1800-2500 RPM
-                if(currentSpeed < 0x50) currentSpeed += 2;  // Increase speed
-                currentLoad = 0x80 + random(-10, 10);    // ~50%
-                currentThrottle = 0x80;                  // 50%
+                // Accelerating: 1,775-1,850 RPM, speed rising to 80 km/h
+                ecu.engine_rpm = 0x1C20 + random(-100, 200);
+                if(ecu.vehicle_speed < 0x50) ecu.vehicle_speed += 2;
+                ecu.engine_load = 0x80 + random(-10, 10);    // ~50%
+                ecu.throttle_position = 0x80;                // 50%
                 break;
 
             case HIGHWAY:
-                // Highway: 1600-1700 RPM, 78-79 km/h (from Mercedes data)
-                currentRPM = 0x1900 + random(-50, 50);   // ~1600 RPM
-                currentSpeed = 0x4E + random(-1, 2);     // 78-79 km/h
-                currentLoad = 0x60 + random(-5, 5);      // ~38%
-                currentThrottle = 0x4A;                  // 29%
+                // Highway: 1,588-1,612 RPM, 77-79 km/h (from Mercedes data)
+                ecu.engine_rpm = 0x1900 + random(-50, 50);
+                ecu.vehicle_speed = 0x4E + random(-1, 2);
+                ecu.engine_load = 0x60 + random(-5, 5);      // ~38%
+                ecu.throttle_position = 0x4A;                // 29%
                 break;
 
             case BRAKING:
-                // Braking: decreasing RPM and speed
-                if(currentRPM > 0x0990) currentRPM -= 0x50;  // Decrease RPM
-                // Decrease speed, stopping at 0: currentSpeed is unsigned, so
-                // 1 - 3 or 2 - 3 would wrap around to 254 / 255 km/h
-                currentSpeed = (currentSpeed > 3) ? currentSpeed - 3 : 0;
-                currentLoad = 0x20;                           // Low load
-                currentThrottle = 0x00;                       // 0% throttle
+                // Braking: RPM falls to idle, speed to 0
+                if(ecu.engine_rpm > 0x0990) ecu.engine_rpm -= 0x50;
+                // vehicle_speed is unsigned: 1 - 3 or 2 - 3 would wrap around
+                // to 254 / 255 km/h
+                ecu.vehicle_speed = (ecu.vehicle_speed > 3) ? ecu.vehicle_speed - 3 : 0;
+                ecu.engine_load = 0x20;                      // 12.5%
+                ecu.throttle_position = 0x00;
                 break;
         }
 
         // O2 sensor oscillation (rich/lean cycling around stoichiometric)
         // Formula: Voltage = A × 0.005V per SAE J1979
         // Target: 0.35V-0.55V (70-110 decimal) for proper closed-loop operation
-        o2_voltage = 0x46 + random(0, 0x28);  // 0x46=70, range 40 = 70-110 = 0.35V-0.55V
+        ecu.o2_voltage = 0x46 + random(0, 0x28);  // 0x46=70, range 40 = 70-110 = 0.35V-0.55V
+
+        // MAF scales with RPM
+        ecu.maf_airflow = (ecu.engine_rpm >> 4) + random(-5, 6);
 
         lastUpdate = millis();
     }
@@ -276,7 +275,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = CALCULATED_LOAD;
-            can_MsgTx.buf[3] = currentLoad;  // Dynamic load value
+            can_MsgTx.buf[3] = ecu.engine_load;  // Dynamic load value
             mode_01_send(can_MsgTx, ecu_sim);
             if(sendTransResponse) {
                 delay(5);  // Small delay between ECU responses
@@ -289,7 +288,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = ENGINE_COOLANT_TEMP;
-            can_MsgTx.buf[3] = 0x87;  // From Mercedes: 95°C (0x87)
+            can_MsgTx.buf[3] = ecu.coolant_temp;  // From Mercedes: 95°C (0x87)
             mode_01_send(can_MsgTx, ecu_sim);
             if(sendTransResponse) {
                 delay(5);  // Small delay between ECU responses
@@ -342,8 +341,8 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = ENGINE_RPM;
-            can_MsgTx.buf[3] = (currentRPM >> 8) & 0xFF;
-            can_MsgTx.buf[4] = currentRPM & 0xFF;
+            can_MsgTx.buf[3] = (ecu.engine_rpm >> 8) & 0xFF;
+            can_MsgTx.buf[4] = ecu.engine_rpm & 0xFF;
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
@@ -351,7 +350,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = VEHICLE_SPEED;
-            can_MsgTx.buf[3] = currentSpeed;  // Dynamic speed value
+            can_MsgTx.buf[3] = ecu.vehicle_speed;  // Dynamic speed value
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
@@ -372,23 +371,19 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             break;
 
         case MAF_SENSOR:  // 0x10
-            {
-                // MAF scales with RPM - typical 2-25 g/s
-                uint16_t maf_value = (currentRPM >> 4) + random(-5, 6);  // Scale with RPM
-                can_MsgTx.id = PID_REPLY_ENGINE;
-                can_MsgTx.buf[0] = 0x04;
-                can_MsgTx.buf[2] = MAF_SENSOR;
-                can_MsgTx.buf[3] = (maf_value >> 8) & 0xFF;
-                can_MsgTx.buf[4] = maf_value & 0xFF;
-                mode_01_send(can_MsgTx, ecu_sim);
-            }
+            can_MsgTx.id = PID_REPLY_ENGINE;
+            can_MsgTx.buf[0] = 0x04;
+            can_MsgTx.buf[2] = MAF_SENSOR;
+            can_MsgTx.buf[3] = (ecu.maf_airflow >> 8) & 0xFF;
+            can_MsgTx.buf[4] = ecu.maf_airflow & 0xFF;
+            mode_01_send(can_MsgTx, ecu_sim);
             break;
 
         case THROTTLE:  // 0x11
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = THROTTLE;
-            can_MsgTx.buf[3] = currentThrottle;  // Dynamic throttle value
+            can_MsgTx.buf[3] = ecu.throttle_position;  // Dynamic throttle value
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
@@ -404,7 +399,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = O2_VOLTAGE;
-            can_MsgTx.buf[3] = o2_voltage;  // Dynamic O2 voltage (0.35-0.55V)
+            can_MsgTx.buf[3] = ecu.o2_voltage;  // Dynamic O2 voltage (0.35-0.55V)
             can_MsgTx.buf[4] = 0xFF;        // STFT not used in this PID format
             mode_01_send(can_MsgTx, ecu_sim);
             break;
@@ -413,7 +408,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = O2_SENSOR_2_B1;
-            can_MsgTx.buf[3] = o2_voltage;  // Dynamic O2 voltage
+            can_MsgTx.buf[3] = ecu.o2_voltage;  // Dynamic O2 voltage
             can_MsgTx.buf[4] = 0xFF;        // Not used for trim
             mode_01_send(can_MsgTx, ecu_sim);
             break;
@@ -422,7 +417,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x04;
             can_MsgTx.buf[2] = O2_SENSOR_2_B2;
-            can_MsgTx.buf[3] = o2_voltage + 5;  // Slightly different for Bank 2
+            can_MsgTx.buf[3] = ecu.o2_voltage + 5;  // Slightly different for Bank 2
             can_MsgTx.buf[4] = 0xFF;            // Not used for trim
             mode_01_send(can_MsgTx, ecu_sim);
             break;
@@ -603,7 +598,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = REL_THROTTLE_POS;
-            can_MsgTx.buf[3] = currentThrottle >> 2;  // Relative throttle (1/4 of absolute)
+            can_MsgTx.buf[3] = ecu.throttle_position >> 2;  // Relative throttle (1/4 of absolute)
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
@@ -619,7 +614,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = THROTTLE_POS_B;
-            can_MsgTx.buf[3] = currentThrottle;  // Same as throttle A
+            can_MsgTx.buf[3] = ecu.throttle_position;  // Same as throttle A
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 
@@ -643,7 +638,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x03;
             can_MsgTx.buf[2] = COMMANDED_THROTTLE;
-            can_MsgTx.buf[3] = currentThrottle >> 1;  // Half of actual throttle
+            can_MsgTx.buf[3] = ecu.throttle_position >> 1;  // Half of actual throttle
             mode_01_send(can_MsgTx, ecu_sim);
             break;
 

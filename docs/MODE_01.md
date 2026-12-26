@@ -731,7 +731,7 @@ Mode 01 data integrates with other OBD-II modes:
 
 ### Mode 02 (Freeze Frame)
 - When DTC triggers, current Mode 01 values are captured
-- Stored freeze frame contains: RPM, Speed, Load, Coolant Temp, Throttle, MAF, O2 Voltage
+- Stored freeze frame contains: RPM, Speed, Coolant Temp, Throttle, MAF, O2 Voltage
 - Retrieved via Mode 02 with same PID numbers
 
 ### Mode 03 (Stored DTCs)

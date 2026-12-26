@@ -24,11 +24,8 @@
 void sim_reset();
 
 // One press of SW1 (first press sets the DTCs and stores the freeze frames,
-// the next press takes the DTCs away), seen through update_pots() like on the board.
+// the next press takes the DTCs away), seen through update_buttons() like on the board.
 void press_sw1();
-
-// Set a potentiometer input (raw ADC value 0..1023) read by update_pots().
-void set_pot(int analog_pin, int raw);
 
 // Run the simulator main loop for `ms` milliseconds of fake time.
 void advance(uint32_t ms);
