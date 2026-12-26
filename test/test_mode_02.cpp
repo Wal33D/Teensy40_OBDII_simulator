@@ -7,15 +7,17 @@
 
 namespace {
 
-// Distinct pot positions so every stored value is different and non-zero,
-// then one press of SW1 to set the DTCs and store both frames.
+// The driving simulation in its highway state (random(0, 5) = 3: about
+// 1,600 RPM, 79 km/h, values that differ from PID to PID), polled once.
+void drive_on_the_highway() {
+    fake::random_offset = 3;
+    advance(10001);
+    request(0x7DF, {0x01, 0x0C});
+}
+
+// One press of SW1 on the highway sets the DTCs and stores both frames.
 void store_freeze_frames() {
-    set_pot(AN1, 300);  // engine rpm
-    set_pot(AN2, 400);  // coolant temperature
-    set_pot(AN3, 500);  // vehicle speed
-    set_pot(AN4, 600);  // air flow
-    set_pot(AN5, 700);  // throttle
-    set_pot(AN6, 800);  // O2 voltage
+    drive_on_the_highway();
     press_sw1();
 }
 
@@ -45,8 +47,7 @@ TEST(mode_02_answers_carry_the_frame_number_after_the_pid) {
     CHECK_EQ(freeze(0x11), "42 11 00 " + one_byte(f.throttle_position));
     // PID 14: A = sensor voltage (one byte, 0.005 V per bit), B = FF (no trim
     // from this sensor), the layout of service 01 PID 14.
-    CHECK(f.o2_voltage > 0xFF && (f.o2_voltage & 0xFF) != 0xFF);
-    CHECK_EQ(freeze(0x14), "42 14 00 " + hex({(uint8_t)(f.o2_voltage >> 8), 0xFF}));
+    CHECK_EQ(freeze(0x14), "42 14 00 " + hex({(uint8_t)f.o2_voltage, 0xFF}));
     std::vector<uint8_t> live = request(0x7DF, {0x01, 0x14}).bytes(0x7E8);
     CHECK_EQ(live.size(), 4);
     if (live.size() == 4) CHECK_EQ((int)live[3], 0xFF);
@@ -107,13 +108,39 @@ TEST(mode_02_without_stored_frame_answers_only_pid_00_and_02) {
     CHECK_EQ(request(0x7DF, {0x02, 0x05, 0x00}).frames.size(), 0);
 }
 
-TEST(mode_02_frames_are_a_snapshot_not_live_values) {
-    store_freeze_frames();
-    unsigned stored_rpm = freeze_frame[0].engine_rpm;
-    set_pot(AN1, 900);
-    ecu_sim.update_pots();  // pots move, no button press
-    CHECK(ecu.engine_rpm != stored_rpm);
-    CHECK_EQ(freeze(0x0C), "42 0C 00 " + two_bytes(stored_rpm));
+// The frame is what the scanner was showing: the service 01 values at the
+// moment of the SW1 press. It stays that way while the live values go on.
+TEST(mode_02_frames_hold_the_live_values_of_the_moment_sw1_was_pressed) {
+    drive_on_the_highway();
+    // 41, then PID and data of 05 0C 0D 10 11 14 in one answer.
+    std::vector<uint8_t> live = request(0x7DF, {0x01, 0x05, 0x0C, 0x0D, 0x10, 0x11, 0x14}).bytes(0x7E8);
+    CHECK_EQ(live.size(), 1 + 2 + 3 + 2 + 3 + 2 + 3);
+    if (live.size() != 16) return;
+    CHECK_EQ((int)live[7], 79);  // 0D: the highway state, not a value at rest
+    press_sw1();
+
+    fake::random_offset = 0;  // idle
+    advance(10001);
+    CHECK_EQ(request(0x7DF, {0x01, 0x0D}).payload(0x7E8), "41 0D 00");
+
+    for (uint8_t frame : {0x00, 0x01}) {
+        size_t at = 1;
+        for (size_t data_len : {1, 2, 1, 2, 1, 2}) {
+            uint8_t pid = live[at];
+            std::vector<uint8_t> expected = {0x42, pid, frame};
+            expected.insert(expected.end(), live.begin() + at + 1, live.begin() + at + 1 + data_len);
+            CHECK_EQ(freeze(pid, frame), hex(expected));
+            at += 1 + data_len;
+        }
+    }
+}
+
+TEST(mode_02_frame_stored_before_the_first_poll_is_a_warm_idle) {
+    press_sw1();
+    CHECK_EQ(freeze(0x0C), "42 0C 00 09 90");  // 612 RPM
+    CHECK_EQ(freeze(0x05), "42 05 00 87");     // 95 C
+    CHECK_EQ(freeze(0x0D), "42 0D 00 00");     // 0 km/h
+    CHECK_EQ(freeze(0x10), "42 10 00 00 99");  // 1.53 g/s
 }
 
 TEST(mode_02_second_sw1_press_removes_the_frames_with_the_dtcs) {

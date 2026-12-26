@@ -71,26 +71,33 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   freeze_frame[0].data_stored = false;
   freeze_frame[1].data_stored = false;
 
-  // Initialize with realistic idle values from real Mercedes-Benz
-  // These represent a warmed-up engine meeting emissions standards
-  ecu.coolant_temp = 95 + 40;  // 95°C - optimal for catalytic converter
-  ecu.engine_rpm = 614 * 4;    // 614 RPM - typical idle for emissions
-  ecu.vehicle_speed = 0;        // 0 km/h - stationary
-  ecu.throttle_position = 30;   // 11.8% - idle throttle for emissions
-  ecu.maf_airflow = 0;          // Will be calculated dynamically
-  ecu.o2_voltage = 0x3C;        // 0.3V - indicates proper combustion
+  // Warm engine at idle, until the first Mode 01 request moves the driving
+  // simulation (modes/mode_01.cpp)
+  ecu.coolant_temp = 95 + 40;   // 95 C, stays there
+  ecu.engine_rpm = 612 * 4;
+  ecu.vehicle_speed = 0;
+  ecu.engine_load = 0x3E;       // 24.3%
+  ecu.throttle_position = 0x1E; // 11.8%
+  ecu.maf_airflow = 612 / 4;    // 1.53 g/s: 1/16 of the RPM value, as in Mode 01
+  ecu.o2_voltage = 0x5A;        // 0.45 V
 
   return 0;
 }
-void ecu_simClass::update_pots(void) 
+
+// Store the values Mode 01 reports right now as the freeze frame of `dtc`
+static void store_freeze_frame(freeze_frame_t& frame, unsigned int dtc) {
+  frame.coolant_temp = ecu.coolant_temp;
+  frame.engine_rpm = ecu.engine_rpm;
+  frame.throttle_position = ecu.throttle_position;
+  frame.vehicle_speed = ecu.vehicle_speed;
+  frame.maf_airflow = ecu.maf_airflow;
+  frame.o2_voltage = ecu.o2_voltage;
+  frame.dtc_code = dtc;
+  frame.data_stored = true;
+}
+
+void ecu_simClass::update_buttons(void)
 {
-  ecu.engine_rpm = 0xffff - map(analogRead(AN1), 0, 1023, 0, 0xffff);
-  ecu.vehicle_speed = 0xff - map(analogRead(AN3), 0, 1023, 0, 0xff);
-  ecu.coolant_temp =  0xff - map(analogRead(AN2), 0, 1023, 0, 0xff);
-  ecu.maf_airflow = 0xffff - map(analogRead(AN4), 0, 1023, 0, 0xffff);
-  ecu.throttle_position = 0xff - map(analogRead(AN5), 0, 1023, 0, 0xff);
-  ecu.o2_voltage = 0xffff - map(analogRead(AN6), 0, 1023, 0, 0xffff);
- 
   if (pushbuttonSW1.update()) 
   {
     if (pushbuttonSW1.fallingEdge()) 
@@ -102,23 +109,8 @@ void ecu_simClass::update_pots(void)
           digitalWrite(LED_red, HIGH);
 
           // Capture freeze frame data when DTC is triggered
-          freeze_frame[0].coolant_temp = ecu.coolant_temp;
-          freeze_frame[0].engine_rpm = ecu.engine_rpm;
-          freeze_frame[0].throttle_position = ecu.throttle_position;
-          freeze_frame[0].vehicle_speed = ecu.vehicle_speed;
-          freeze_frame[0].maf_airflow = ecu.maf_airflow;
-          freeze_frame[0].o2_voltage = ecu.o2_voltage;
-          freeze_frame[0].data_stored = true;
-          freeze_frame[0].dtc_code = SIM_DTC_1;  // P0100
-
-          freeze_frame[1].coolant_temp = ecu.coolant_temp;
-          freeze_frame[1].engine_rpm = ecu.engine_rpm;
-          freeze_frame[1].throttle_position = ecu.throttle_position;
-          freeze_frame[1].vehicle_speed = ecu.vehicle_speed;
-          freeze_frame[1].maf_airflow = ecu.maf_airflow;
-          freeze_frame[1].o2_voltage = ecu.o2_voltage;
-          freeze_frame[1].data_stored = true;
-          freeze_frame[1].dtc_code = SIM_DTC_2;  // P0200
+          store_freeze_frame(freeze_frame[0], SIM_DTC_1);  // P0100
+          store_freeze_frame(freeze_frame[1], SIM_DTC_2);  // P0200
 
       }else 
       {

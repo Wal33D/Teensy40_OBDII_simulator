@@ -1,6 +1,6 @@
 # Teensy 4.0 OBD-II Simulator Development Roadmap
 
-**Project Goal:** Build a world-class, 100% OBD-II compliant ECU simulator
+**Project Goal:** Build an ECU simulator that follows the OBD-II standards
 
 **Current Version:** v3.1.1
 **Last Updated:** October 3, 2024
@@ -23,8 +23,8 @@
 | **Multi-ECU Simulation** | ISO 15765-4 | ✅ Complete | ⭐⭐⭐⭐⭐ A+ | v2.0.0 |
 | **Modular Architecture** | Internal | ✅ Complete | ⭐⭐⭐⭐⭐ A+ | v3.0.0 |
 
-**Total PIDs Implemented:** 45 PIDs across Mode 01
-**Total Modes Implemented:** 5 of 10 OBD-II modes
+**Total PIDs Implemented:** 46 PIDs across Mode 01
+**Total Modes Implemented:** 8 of 10 OBD-II modes
 **Code Quality:** World-class, fully documented
 **Build Status:** ✅ Compiles, ✅ Tested, ✅ Flashed
 
@@ -33,12 +33,12 @@
 ## Phase 1: Core Emissions Compliance ✅ COMPLETE
 
 **Goal:** Implement essential OBD-II emissions diagnostics
-**Status:** ✅ 100% Complete
+**Status:** ✅ Complete
 **Completion Date:** October 3, 2024
 
 ### Completed Tasks:
 
-- [x] Mode 01 - 45 PIDs with realistic data
+- [x] Mode 01 - 46 PIDs with realistic data
 - [x] Mode 02 - Freeze frame capture (2 frames)
 - [x] Mode 03 - Confirmed DTCs with MIL status
 - [x] Mode 04 - Complete diagnostic clear
@@ -49,7 +49,7 @@
 - [x] Real Mercedes-Benz data integration
 - [x] Modular plugin architecture
 - [x] Fix all critical protocol bugs
-- [x] 100% SAE J1979 compliance for implemented modes
+- [x] Host tests of the protocol code (`make test`)
 
 ---
 
@@ -496,7 +496,7 @@ const dtc_definition_t DTC_LIBRARY[] = {
 
 | Mode | Standard Section | Status | Notes |
 |------|------------------|--------|-------|
-| Mode 01 | 5.4.1 | ✅ Complete | 45 PIDs |
+| Mode 01 | 5.4.1 | ✅ Complete | 46 PIDs |
 | Mode 02 | 5.4.2 | ✅ Complete | 2 frames |
 | Mode 03 | 5.4.3 | ✅ Complete | MIL bit fixed |
 | Mode 04 | 5.4.4 | ✅ Complete | Full clear |
@@ -622,14 +622,14 @@ const dtc_definition_t DTC_LIBRARY[] = {
 
 ## Success Metrics
 
-### Current Achievement: 50% Feature Complete
+### Current Achievement
 
 **Implemented:**
-- ✅ 5 of 10 OBD-II modes (50%)
-- ✅ 45 PIDs (high quality)
+- ✅ 8 of 10 OBD-II modes
+- ✅ 46 PIDs
 - ✅ 2 DTCs (minimal but correct)
-- ✅ ISO-TP protocol (100%)
-- ✅ Multi-ECU (100%)
+- ✅ ISO-TP protocol
+- ✅ Multi-ECU
 
 **Path to 100%:**
 - Phase 2: 70% complete (add Modes 07, 10, 06)
@@ -640,8 +640,7 @@ const dtc_definition_t DTC_LIBRARY[] = {
 ### Quality Metrics
 
 **Current Quality: A+ (Professional Grade)**
-- ✅ Zero protocol violations
-- ✅ 100% SAE J1979 compliance (for implemented features)
+- ✅ Protocol behavior checked by the host tests (`make test`); known gaps are tracked as issues
 - ✅ Production-ready code
 - ✅ Comprehensive documentation
 
@@ -655,7 +654,7 @@ const dtc_definition_t DTC_LIBRARY[] = {
 
 1. Create `modes/mode_XX.cpp` following the template
 2. Implement `handle_mode_XX()` function
-3. Register with `ModeRegistrar`
+3. Define `MODEXX` in `ecu_sim.h` and register with `ModeRegistrar`
 4. Add to `mode_includes.h`
 5. Update this roadmap
 6. Add tests

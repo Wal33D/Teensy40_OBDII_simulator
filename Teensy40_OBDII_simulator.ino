@@ -17,7 +17,7 @@ IntervalTimer timer;
 
 ecu_t ecu;
 uint16_t led_tick = 0;
-uint16_t pot_tick = 0;
+uint16_t button_tick = 0;
 uint16_t flash_led_tick = 0;
 
 int led = 13;   // red LED on Teensy
@@ -44,7 +44,7 @@ void setup() {
 void tick(void)
 {
     led_tick++;
-    pot_tick++;
+    button_tick++;
     flash_led_tick++;
 }
 
@@ -58,10 +58,10 @@ void loop() {
       digitalToggle(led);
   }
 
-  if(pot_tick>10)
+  if(button_tick>10)
   {
-      pot_tick = 0;
-      ecu_sim.update_pots();
+      button_tick = 0;
+      ecu_sim.update_buttons();
   }
   if(flash_led_tick > 50)
   {

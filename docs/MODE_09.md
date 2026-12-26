@@ -662,66 +662,35 @@ case ECU_NAME_REQUEST:  // 0x0A
 
 ---
 
-### PID 0x14: Auxiliary Input/Output Status
+### PID 0x14: Distance Since EVAP Monitoring Decision
 
-**Purpose**: Reports status of auxiliary inputs/outputs related to emissions control.
+**Purpose**: Reports how far the vehicle has been driven since the EVAP (evaporative emissions) monitor last came to a pass or fail decision.
 
-**Emissions Context**: Monitors auxiliary systems that affect emissions:
-- PTO (Power Take-Off) status - affects emissions during operation
-- Auxiliary emission control devices
-- Special emissions control modes
+**Emissions Context**: The EVAP leak test needs a long soak and a suitable fuel level, so it can go a long way without a result. This distance tells an inspector how recent the last decision is.
 
 **Protocol**: Single frame (5 bytes)
 
 **Response Format**:
 ```
-49 14 01 [2-byte status]
-^^    ^^ ^^^^^^^^^^^^^^
-│     │  Auxiliary I/O status
+49 14 01 [distance, 2 bytes, high byte first]
+^^    ^^
 │     Number of data items
 Mode response
 ```
 
-**Status Value (Mercedes-Benz):**
-```
-0x0018
-```
-
-**Status Bits:**
-```
-0x0018 = 0000 0000 0001 1000
-                      │││└──── PTO Status: Active
-                      ││└───── Auxiliary Input 1: Active
-                      │└────── Auxiliary Input 2: Inactive
-                      └─────── Reserved
-```
+**Value (Mercedes-Benz):** `0x0018` = 24. That is 24 km if the unit is 1 km per bit, as in the Mode 01 distance PIDs; the unit was not checked against the text of SAE J1979-DA.
 
 **Single Frame Response:**
 ```
 7E8: 05 49 14 01 00 18 00 00
-     │  │  │  │  └─────────── Status: 0x0018
+     │  │  │  │  └─────────── Distance: 0x0018 = 24
      │  │  │  └────────────── Item count: 1
      │  │  └─────────────────── PID 0x14
      │  └────────────────────── Mode 0x49
      └───────────────────────── Single frame, 5 bytes
 ```
 
-**Implementation:**
-```cpp
-case AUX_IO_REQUEST:  // 0x14
-    can_MsgTx.id = PID_REPLY_ENGINE;
-    can_MsgTx.buf[0] = 0x05;  // Single frame, 5 bytes
-    can_MsgTx.buf[2] = AUX_IO_REQUEST;
-    can_MsgTx.buf[3] = 0x01;  // 1 data item
-    can_MsgTx.buf[4] = 0x00;
-    can_MsgTx.buf[5] = 0x18;
-    can_MsgTx.buf[6] = 0x00;  // Padding
-    can_MsgTx.buf[7] = 0x00;  // Padding
-    can1.write(can_MsgTx);
-    break;
-```
-
-**Usage**: Primarily used in commercial/industrial vehicles where PTO and auxiliary systems significantly impact emissions.
+The value is fixed: the simulator does not count distance.
 
 ---
 
@@ -1196,7 +1165,7 @@ Result: Scan tool discovers TWO emissions ECUs
 | 0x06 | CVN | 7 bytes | Single Frame |
 | 0x08 | Perf Track | 43 bytes | Multi-Frame (7 frames!) |
 | 0x0A | ECU Name | 23 bytes | Multi-Frame (4 frames) |
-| 0x14 | Aux I/O | 5 bytes | Single Frame |
+| 0x14 | EVAP decision distance | 5 bytes | Single Frame |
 
 **4. Real Production Data Integration**
 - **Authenticity**: Real Mercedes Cal ID and CVN from production vehicle; the VIN serial is invented

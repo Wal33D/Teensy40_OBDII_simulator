@@ -609,20 +609,18 @@ bool handle_mode_09(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgTx, ecu_simC
             }
             break;
 
-        case AUX_IO_REQUEST:  // 0x14 - Auxiliary I/O Status
+        case EVAP_DIST_REQUEST:  // 0x14 - Distance Since EVAP Monitoring Decision
             /*
-             * EMISSIONS COMPLIANCE: AUXILIARY INPUT/OUTPUT STATUS
-             * Reports status of auxiliary inputs/outputs related to emissions.
-             * This can include:
-             * - PTO (Power Take-Off) status - affects emissions during operation
-             * - Auxiliary emission control devices
-             * - Special emissions control modes
+             * How far the car has been driven since the EVAP monitor last
+             * came to a pass or fail decision.
              *
-             * FORMAT: 5 bytes (fits in single frame)
+             * FORMAT: item count, then 2 bytes, high byte first. 0x0018 = 24,
+             * in km if the unit is 1 km per bit as in the Mode 01 distances
+             * (not checked against the text of J1979-DA).
              */
             can_MsgTx.id = PID_REPLY_ENGINE;
             can_MsgTx.buf[0] = 0x05;  // Single frame, 5 bytes
-            can_MsgTx.buf[2] = AUX_IO_REQUEST;
+            can_MsgTx.buf[2] = EVAP_DIST_REQUEST;
             can_MsgTx.buf[3] = 0x01;  // 1 data item
             can_MsgTx.buf[4] = 0x00;
             can_MsgTx.buf[5] = 0x18;

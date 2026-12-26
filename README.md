@@ -19,7 +19,7 @@ This simulator accurately reproduces the emissions monitoring aspects of OBD-II,
 
 This simulator implements 8 of the 10 OBD-II modes:
 
-#### Mode 01 - Request Current Powertrain Data (44 PIDs Implemented)
+#### Mode 01 - Request Current Powertrain Data (46 PIDs Implemented)
 **Purpose**: Provide access to current LIVE emissions-related data values. These must be actual sensor readings, not defaults or substitutes.
 
 - **Engine Performance**: RPM, speed, coolant temp (affects cold-start emissions), intake temp
@@ -32,9 +32,9 @@ This simulator implements 8 of the 10 OBD-II modes:
 #### Mode 02 - Request Freeze Frame Data (Fully Implemented)
 **Purpose**: Access emissions-related data stored at the moment a DTC was set. Critical for diagnosing intermittent emissions problems.
 
-- Captures exact conditions when emissions fault occurred
+- Captures the values Mode 01 was reporting at the moment SW1 set the fault
 - Stores 2 independent freeze frames for multiple DTCs
-- Preserves data for technician diagnosis even after fault clears
+- Kept until Mode 04, a second press of SW1 or a power cycle; nothing is written to non-volatile memory
 
 #### Mode 03 - Request Emissions-Related DTCs (Implemented)
 **Purpose**: Retrieve stored emissions-related "P" codes that have "matured" and triggered the MIL.
@@ -113,29 +113,41 @@ The codebase uses a plugin-based architecture where each OBD-II mode is implemen
 **File Structure:**
 ```
 Teensy40_OBDII_simulator/
-├── ecu_sim.cpp              # Core ECU logic (291 lines, down from 1,133)
+├── Teensy40_OBDII_simulator.ino  # Sketch: setup(), loop(), LEDs
+├── ecu_sim.cpp              # Core ECU logic, addressing, ISO-TP
 ├── ecu_sim.h                # Type definitions and declarations
 ├── mode_registry.h          # Mode registration system
 ├── mode_registry.cpp        # Registry implementation
-├── mode_includes.h          # Auto-includes all modes
-└── modes/                   # Mode implementations
-    ├── mode_01.cpp          # Current Data (44 PIDs, 590 lines)
-    ├── mode_02.cpp          # Freeze Frame (206 lines)
-    ├── mode_03.cpp          # DTCs (88 lines)
-    ├── mode_04.cpp          # Clear DTCs
-    ├── mode_06.cpp          # Monitor Test Results
-    ├── mode_07.cpp          # Pending DTCs
-    ├── mode_09.cpp          # Vehicle Info
-    └── mode_0A.cpp          # Permanent DTCs
+├── mode_includes.h          # Includes all modes
+├── modes/                   # Mode implementations
+│   ├── mode_01.cpp          # Current Data and the driving simulation
+│   ├── mode_02.cpp          # Freeze Frame
+│   ├── mode_03.cpp          # DTCs
+│   ├── mode_04.cpp          # Clear DTCs
+│   ├── mode_06.cpp          # Monitor Test Results
+│   ├── mode_07.cpp          # Pending DTCs
+│   ├── mode_09.cpp          # Vehicle Info
+│   └── mode_0A.cpp          # Permanent DTCs
+├── docs/                    # Mode guides
+├── test/                    # Host tests (`make test`)
+├── Makefile                 # Builds and runs the host tests
+├── CHANGELOG.md
+├── ROADMAP.md
+└── README.md                # This file
 ```
 
 ### Adding New Modes
 
 To add a new OBD mode (e.g., Mode 08 - Bidirectional Control):
 
-1. **Create** `modes/mode_08.cpp`:
+1. **Define** the mode number in `ecu_sim.h`, next to the other modes:
 ```cpp
-#include "mode_registry.h"
+#define MODE8               0x08        // Bidirectional control
+```
+
+2. **Create** `modes/mode_08.cpp`:
+```cpp
+#include "../mode_registry.h"
 #include <FlexCAN_T4.h>
 
 extern FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;
@@ -154,19 +166,18 @@ bool handle_mode_08(CAN_message_t& can_MsgRx,
 static ModeRegistrar mode_08_registrar(MODE8, handle_mode_08, "Bidirectional Control");
 ```
 
-2. **Add to** `mode_includes.h`:
+3. **Add to** `mode_includes.h`:
 ```cpp
 #include "modes/mode_08.cpp"
 ```
 
-3. **Done!** The mode automatically registers and is available.
+4. **Done!** The mode automatically registers and is available.
 
 ### Benefits
 
 - **Separation of Concerns**: Each mode is self-contained
 - **Easy Testing**: Test modes independently
-- **Code Clarity**: Main file reduced by 74% (842 lines)
-- **Extensibility**: Add modes without modifying core code
+- **Extensibility**: A new mode needs its own file, one `#define` and one `#include`
 - **Automatic Registration**: No manual dispatcher updates needed
 
 ## Documentation
@@ -177,9 +188,9 @@ Comprehensive technical documentation is available in the `docs/` directory:
 
 Each OBD-II mode has detailed documentation with protocol specifications, formulas, and usage examples:
 
-- **[MODE_01.md](docs/MODE_01.md)** - Current Powertrain Data (45 PIDs)
+- **[MODE_01.md](docs/MODE_01.md)** - Current Powertrain Data (46 PIDs)
   - Complete SAE J1979 formula reference
-  - All 45 PIDs with data ranges and examples
+  - All 46 PIDs with data ranges and examples
   - Dynamic driving simulation states
   - Multi-ECU response behavior
 
@@ -187,7 +198,7 @@ Each OBD-II mode has detailed documentation with protocol specifications, formul
   - Fault condition capture mechanism
   - 2 independent freeze frame storage
   - DTC association (P0100, P0200)
-  - Data persistence until Mode 04 clear
+  - What clears the frames: Mode 04, a second SW1 press, a power cycle
 
 - **[MODE_03.md](docs/MODE_03.md)** - Request Emissions DTCs
   - Emissions diagnostic trouble codes
@@ -208,23 +219,33 @@ Each OBD-II mode has detailed documentation with protocol specifications, formul
 ## Hardware Requirements
 
 - **Teensy 4.0** microcontroller
-- **CAN Bus transceiver** (MCP2562 or similar)
+- **CAN Bus transceiver**: MCP2562 (5 V supply, separate VIO pin for 3.3 V logic)
 - **OBD-II connector** wiring
 - Optional: Status LEDs (red/green)
 
 ### Pin Connections
 ```
-Teensy 4.0    ->  CAN Transceiver
-Pin 22 (CTX1) ->  TXD
-Pin 23 (CRX1) ->  RXD
-GND           ->  GND
-3.3V          ->  VCC
+Teensy 4.0    ->  MCP2562 (8-pin DIP/SOIC)
+Pin 22 (CTX1) ->  TXD  (pin 1)
+Pin 23 (CRX1) ->  RXD  (pin 4)
+GND           ->  VSS  (pin 2)
+VIN (5V)      ->  VDD  (pin 3)
+3.3V          ->  VIO  (pin 5)
+GND           ->  STBY (pin 8)
+
+OBD-II socket ->  MCP2562
+Pin 6         ->  CANH (pin 7)
+Pin 14        ->  CANL (pin 6)
 
 Status LEDs:
 Pin 13        ->  Built-in LED
 Pin 9         ->  Red LED (optional)
 Pin 8         ->  Green LED (optional)
 ```
+
+- **VDD needs 4.5 to 5.5 V** (Microchip datasheet DS20005167): it does not work from 3.3 V. VIN carries the 5 V of the USB port.
+- **VIO sets the logic level** and goes to 3.3 V: the Teensy 4.0 pins do not tolerate 5 V. A transceiver without such a pin (the MCP2561, for example) drives RXD at 5 V; use a 3.3 V transceiver instead of it.
+- **STBY must be tied to GND**: left open, the chip pulls it high and stays in standby, where it does not transmit.
 
 ## Installation
 
@@ -414,7 +435,11 @@ The tests live in `test/test_*.cpp`; `test/harness.h` describes the helpers. A p
 
 ## Data Accuracy
 
-All simulated values except the VIN, whose serial is invented, are based on real vehicle data:
+Two kinds of values are sent:
+- **Fixed values** (temperatures, fuel trims, pressures, calibration IDs and so on) come from the logged car below; the serial of the VIN is invented
+- **Simulated values** (RPM, speed, load, throttle, MAF, O2 voltage) are computed by the driving simulation with `random()`, in ranges chosen per driving state; they are not a replay of the log
+
+The logged car:
 - **Source Vehicle**: Mercedes-Benz
 - **Data Points**: 7,510+ logged OBD responses
 - **Driving Conditions**: Real-world idle, city, highway, and braking scenarios
@@ -430,25 +455,6 @@ All simulated values except the VIN, whose serial is invented, are based on real
 - **Code Reduction**: Main file reduced 74% (842 lines) via modularization
 - **New Features**: 81 additional switch cases
 - **Protocol Support**: ISO-TP multi-frame handling
-
-### File Structure (Modular Architecture)
-```
-Teensy40_OBDII_simulator/
-├── Teensy40_OBDII_simulator.ino  # Main sketch (72 lines)
-├── ecu_sim.cpp                    # Core ECU logic (291 lines)
-├── ecu_sim.h                      # Type definitions (284 lines)
-├── mode_registry.h                # Mode registration system (122 lines)
-├── mode_registry.cpp              # Registry implementation (3 lines)
-├── mode_includes.h                # Auto-include all modes (21 lines)
-├── modes/
-│   ├── mode_01.cpp                # Current Data - 44 PIDs (590 lines)
-│   ├── mode_02.cpp                # Freeze Frame (206 lines)
-│   ├── mode_03.cpp                # DTCs (88 lines)
-│   ├── mode_04.cpp                # Clear DTCs (79 lines)
-│   └── mode_09.cpp                # Vehicle Info (348 lines)
-├── CHANGELOG.md                   # Detailed change history
-└── README.md                      # This file
-```
 
 ### Metrics by Version
 | Metric | v1.0 (Original) | v2.0 (Enhanced) | v3.0 (Modular) | v3.1 (Protocol) |

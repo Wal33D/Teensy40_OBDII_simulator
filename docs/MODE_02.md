@@ -50,11 +50,7 @@ Each freeze frame stores a complete snapshot of:
 
 ### Data Persistence
 
-Freeze frame data is:
-- **Stored Permanently**: Remains in ECU memory until explicitly cleared
-- **Survives Power Loss**: Persists through battery disconnection
-- **Cleared by Mode 04**: Only removed when technician clears DTCs
-- **Associated with DTC**: Each freeze frame links to a specific fault code
+In a real vehicle a freeze frame stays in the ECU's memory, also with the ignition off, until the codes are cleared. This simulator keeps its frames in RAM only: see "What Clears the Frames" below.
 
 ## Supported PIDs in Freeze Frames
 
@@ -154,7 +150,7 @@ typedef struct {
     unsigned char throttle_position;  // Throttle position during fault
     unsigned char vehicle_speed;      // Speed when fault detected
     unsigned int maf_airflow;         // Airflow reading at fault time
-    unsigned int o2_voltage;          // O2 voltage when DTC set
+    unsigned char o2_voltage;         // O2 voltage when DTC set
     bool data_stored;                 // Valid data flag
     unsigned int dtc_code;            // DTC that triggered capture (P0100/P0200)
 } freeze_frame_t;
@@ -164,29 +160,12 @@ extern freeze_frame_t freeze_frame[2];  // Global storage for 2 frames
 
 ### Data Capture Logic
 
-When a DTC is triggered (button press or fault condition):
-
-```cpp
-// Capture freeze frame for P0100
-freeze_frame[0].coolant_temp = ecu.coolant_temp;
-freeze_frame[0].engine_rpm = ecu.engine_rpm;
-freeze_frame[0].throttle_position = ecu.throttle_position;
-freeze_frame[0].vehicle_speed = ecu.vehicle_speed;
-freeze_frame[0].maf_airflow = ecu.maf_airflow;
-freeze_frame[0].o2_voltage = ecu.o2_voltage;
-freeze_frame[0].data_stored = true;
-freeze_frame[0].dtc_code = 0x0100;  // P0100
-
-// Simultaneously capture freeze frame for P0200
-freeze_frame[1].coolant_temp = ecu.coolant_temp;
-freeze_frame[1].engine_rpm = ecu.engine_rpm;
-freeze_frame[1].throttle_position = ecu.throttle_position;
-freeze_frame[1].vehicle_speed = ecu.vehicle_speed;
-freeze_frame[1].maf_airflow = ecu.maf_airflow;
-freeze_frame[1].o2_voltage = ecu.o2_voltage;
-freeze_frame[1].data_stored = true;
-freeze_frame[1].dtc_code = 0x0200;  // P0200
-```
+The driving simulation keeps its current values in the global `ecu`; Mode 01
+sends them. The press of SW1 that sets the DTCs copies them into both frames
+(`store_freeze_frame()` in `ecu_sim.cpp`), so a frame holds what a scan tool
+was being shown at that moment. The simulation only moves while Mode 01 is
+polled: without a poll since power-up the frames hold a warm idle (612 RPM,
+0 km/h, 95°C). The potentiometers of the skpang board are not read.
 
 ## DTC Association
 
@@ -211,19 +190,13 @@ To retrieve freeze frame for a specific DTC:
    - Frame 0x00 for first/primary DTC (P0100)
    - Frame 0x01 for second DTC (P0200)
 
-## Data Persistence Until Mode 04 Clear
+## What Clears the Frames
 
-### Persistence Characteristics
+A stored frame stays as it is while the live values go on, until one of these:
 
-Freeze frame data:
-- **Remains Stored**: Persists indefinitely until cleared
-- **Survives Resets**: Not affected by ECU resets or power cycles
-- **Fault Resolution**: Stays even if fault condition clears
-- **Overwrites**: New DTCs may overwrite old freeze frames (implementation-specific)
-
-### Clearing Freeze Frames
-
-Freeze frames are cleared **ONLY** by:
+- **Mode 04** (clear diagnostic information)
+- **A second press of SW1**, which takes the DTCs away and the frames with them
+- **A power cycle or reset** of the board: nothing is kept in non-volatile memory
 
 #### Mode 04 - Clear Diagnostic Information
 ```
@@ -240,18 +213,10 @@ Result:   All freeze frames cleared
 - MIL/Check Engine Light status
 - DTC counters and flags
 
-#### What Persists After Clear:
+#### What Mode 04 Leaves Alone:
 - Vehicle identification (VIN, Calibration IDs)
-- Readiness monitor status (resets to "not ready")
-- Current sensor data (continues updating)
-
-### Why Persistence Matters
-
-Freeze frames must persist because:
-- Technician needs stable data for diagnosis
-- Intermittent faults may take time to reproduce
-- Legal/warranty documentation requires historical record
-- Emissions testing may reference stored data
+- Permanent DTCs (Mode 0A)
+- Current sensor data (Mode 01 goes on)
 
 ## Protocol Compliance
 
@@ -488,7 +453,7 @@ Response: none. The simulator stays silent and the scan tool shows NO DATA.
 
 3. **Captured Parameters**: RPM, speed, coolant temp, throttle, MAF, O2 voltage
 
-4. **Data Persists**: Freeze frames remain until Mode 04 clear command
+4. **Data Stays**: until Mode 04, a second press of SW1 or a power cycle
 
 5. **Diagnostic Value**: Essential for troubleshooting intermittent emissions faults
 
@@ -510,8 +475,8 @@ Response: none. The simulator stays silent and the scan tool shows NO DATA.
 | Tool Function | OBD-II Mode | CAN Request | Response |
 |---------------|-------------|-------------|----------|
 | View DTCs | Mode 03 | `01 03` | `43 [count] [DTCs]` |
-| Freeze Frame RPM | Mode 02 PID 0C | `03 02 0C [frame]` | `42 0C [RPM]` |
-| Freeze Frame Speed | Mode 02 PID 0D | `03 02 0D [frame]` | `42 0D [speed]` |
+| Freeze Frame RPM | Mode 02 PID 0C | `03 02 0C [frame]` | `42 0C [frame] [RPM]` |
+| Freeze Frame Speed | Mode 02 PID 0D | `03 02 0D [frame]` | `42 0D [frame] [speed]` |
 | Clear All Data | Mode 04 | `01 04` | `44` (success) |
 
 ---
