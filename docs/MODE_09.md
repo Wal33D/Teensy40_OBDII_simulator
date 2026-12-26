@@ -165,7 +165,8 @@ The ISO 15765-2 standard defines strict timing requirements:
 - Minimum delay between consecutive frames
 - Range: 0x00-0x7F = 0-127 milliseconds
 - Range: 0xF1-0xF9 = 100-900 microseconds
-- **This implementation** keeps the STmin of the tester's flow control, and never less than 1 ms
+- Reserved: 0x80-0xF0 and 0xFA-0xFF, to be taken as 0x7F (127 ms)
+- **This implementation** hands over the next frame STmin + 1 ms after the last one, because STmin counts from the end of a frame; 0x00 gives 1 ms, 0xF1-0xF9 give 1-9 ms
 
 **N_Bs (Timeout for Flow Control):**
 - Maximum time to wait for FC after FF
@@ -855,7 +856,7 @@ if((tx.state == ISOTP_WAIT_FC || tx.state == ISOTP_WAIT_NEXT_FC) &&
 ```cpp
 // Check timing requirement before sending next CF
 uint32_t elapsed = millis() - tx.last_frame_time;
-if(elapsed < required_delay) {  // STmin from the flow control frame
+if(elapsed < required_delay) {  // STmin from the flow control frame, plus 1 ms
     return;  // Not time yet, wait longer
 }
 ```

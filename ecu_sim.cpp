@@ -382,10 +382,22 @@ void ecu_simClass::isotp_send_consecutive_frame(isotp_transfer_t& tx) {
     uint32_t now = millis();
     uint32_t elapsed = now - tx.last_frame_time;
 
-    // STmin handling: 0x00-0x7F = 0-127ms, 0xF1-0xF9 = 100-900us (we'll treat as 1-9ms)
-    uint32_t required_delay = tx.st_min;
-    if(tx.st_min >= 0xF1 && tx.st_min <= 0xF9) {
-        required_delay = (tx.st_min - 0xF0);  // 1-9ms for simplicity
+    // Separation time asked for by the tester (ISO 15765-2), here in whole ms:
+    //   00 to 7F   0 to 127 ms
+    //   F1 to F9   100 to 900 us, sent as 1 to 9 ms
+    //   the rest   reserved, to be taken as the longest time, 127 ms
+    // STmin runs from the end of one frame to the start of the next, but
+    // last_frame_time is when the frame was handed to the CAN controller. 1 ms
+    // more covers the time the frame is on the bus (about 0.23 ms).
+    uint32_t required_delay;
+    if(tx.st_min == 0) {
+        required_delay = 0;
+    } else if(tx.st_min <= 0x7F) {
+        required_delay = tx.st_min + 1;
+    } else if(tx.st_min >= 0xF1 && tx.st_min <= 0xF9) {
+        required_delay = tx.st_min - 0xF0;  // Already longer than asked, frame time included
+    } else {
+        required_delay = 0x7F + 1;
     }
     // Never less than 1 ms between the consecutive frames of one ECU, also
     // when the tester allows STmin = 0: three ECUs sending as fast as the

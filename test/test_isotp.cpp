@@ -203,6 +203,21 @@ TEST(isotp_separation_times_below_1_ms_wait_1_to_9_ms) {
         CHECK_EQ(consecutive_frame_gap((uint8_t)st_min), st_min - 0xF0);
 }
 
+// STmin counts from the end of one frame to the start of the next. The
+// simulator only knows when it handed a frame to the CAN controller, so it
+// waits 1 ms more than asked: a full frame is on the bus for about 0.23 ms.
+TEST(isotp_separation_time_counts_from_the_end_of_the_frame) {
+    CHECK_EQ(consecutive_frame_gap(0x01), 2);
+    CHECK_EQ(consecutive_frame_gap(0x14), 21);
+    CHECK_EQ(consecutive_frame_gap(0x7F), 128);
+}
+
+// 80 to F0 and FA to FF are reserved: ISO 15765-2 takes them as 7F, 127 ms.
+TEST(isotp_reserved_separation_times_wait_as_long_as_7F) {
+    for (int st_min : {0x80, 0xA5, 0xF0, 0xFA, 0xFF})
+        CHECK_EQ(consecutive_frame_gap((uint8_t)st_min), 128);
+}
+
 // STmin = 0 lets the ECU send as fast as it likes. The simulator still leaves
 // 1 ms between the consecutive frames of one ECU, so the three ECUs together
 // cannot flood the CAN controller.
