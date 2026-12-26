@@ -185,30 +185,24 @@ uint8_t ecu_simClass::update(void)
        digitalWrite(LED_green, HIGH);
        flash_led_tick = 0;
 
-       // Check if this is an ISO-TP First Frame from tester (for receiving multi-frame requests)
-       if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_FIRST_FRAME) {
-           // Multi-frame request from tester - send flow control
-           // Determine which ECU should respond based on request ID
-           uint16_t response_id = PID_REPLY_ENGINE;  // Default to ECM
-           if (can_MsgRx.id == PID_REQUEST_TRANS) {
-               response_id = PID_REPLY_TRANS;  // TCM
-           } else if (can_MsgRx.id == PID_REQUEST_FPCM) {
-               response_id = PID_REPLY_CHASSIS;  // FPCM
-           }
-
-           CAN_message_t flowControl;
-           flowControl.id = response_id;
-           flowControl.len = 8;
-           flowControl.buf[0] = ISO_TP_FLOW_CONTROL | FC_CONTINUE;  // 0x30 - Continue to send
-           flowControl.buf[1] = ISO_TP_BS;        // Block size (0 = send all)
-           flowControl.buf[2] = ISO_TP_STMIN;     // Separation time (10ms)
-           for(int i = 3; i < 8; i++) flowControl.buf[i] = 0x00;  // Padding
-           can1.write(flowControl);
-
-           // For now, we don't process multi-frame requests from tester
-           // This would be needed for Mode 0x2E (DynamicallyDefineDataIdentifier) etc.
-           return 0;
-       }
+        // First frame: a request longer than one frame. No service here takes
+        // more than 7 bytes (SAE J1979), so there is no buffer for one. On an
+        // ECU's own id the tester is told so with flow control "overflow" and
+        // sends no more. On 0x7DF only single frames are allowed
+        // (ISO 15765-2): ignored, as is a first frame that is not a full CAN
+        // frame or announces a message that fits in a single frame.
+        if ((can_MsgRx.buf[0] & 0xF0) == ISO_TP_FIRST_FRAME) {
+            uint16_t message_len = ((can_MsgRx.buf[0] & 0x0F) << 8) | can_MsgRx.buf[1];
+            if (can_MsgRx.id != PID_REQUEST && can_MsgRx.len == 8 && message_len > 7) {
+                CAN_message_t flowControl;
+                flowControl.id = can_MsgRx.id + 8;  // Reply id of the ECU asked
+                flowControl.len = 8;
+                flowControl.buf[0] = ISO_TP_FLOW_CONTROL | FC_OVERFLOW;  // 0x32
+                for (int i = 1; i < 8; i++) flowControl.buf[i] = 0x00;   // Padding
+                can1.write(flowControl);
+            }
+            return 0;
+        }
 
         // What is left has to be a single frame (ISO 15765-2): high nibble 0,
         // low nibble the length of the request, 1 to 7 bytes, all of them

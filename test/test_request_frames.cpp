@@ -1,6 +1,7 @@
 // How a frame on a request id is read (ISO 15765-2, 8-byte CAN frames).
 //   0L ..      single frame, L = 1..7 bytes, all inside the frame: a request
 //   00, 08-0F  no valid length                                     ignored
+//   1x LL      first frame: overflow (32) from the ECU asked, ignored on 7DF
 //   2x, 3x     consecutive frame, flow control: never a request
 //   4x-Fx      reserved PCI types                                  ignored
 // Frames with a 29-bit id and remote frames are not for the simulated ECUs.
@@ -111,4 +112,30 @@ TEST(request_frames_without_a_pid_get_no_answer) {
     for (uint8_t service : {0x03, 0x07, 0x0A}) {
         CHECK_EQ(request(0x7DF, {service}).count(0x7E8), 1);
     }
+}
+
+// No request here is longer than 7 bytes. A first frame gets "overflow" from
+// the ECU it is sent to, never "continue"; on 7DF only single frames exist.
+TEST(request_frames_first_frame_is_refused_with_overflow_or_ignored) {
+    press_sw1();
+    const std::initializer_list<uint8_t> first = {0x10, 0x08, 0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11};
+    check_ignored(frame_of(0x7DF, 8, first));
+
+    struct { uint32_t id; const char* answer; } ecus[] = {
+        {0x7E0, "7E8 32 00 00 00 00 00 00 00"},
+        {0x7E1, "7E9 32 00 00 00 00 00 00 00"},
+        {0x7E3, "7EB 32 00 00 00 00 00 00 00"},
+    };
+    for (const auto& ecu_case : ecus) {
+        std::vector<CAN_message_t> sent = send_raw(frame_of(ecu_case.id, 8, first));
+        CHECK_EQ(sent.size(), 1);
+        if (sent.size() == 1) CHECK_EQ(frame_text(sent[0]), ecu_case.answer);
+        // A tester that sends the rest all the same gets nothing.
+        check_ignored(frame_of(ecu_case.id, 8, {0x21, 0x0F, 0x04}));
+    }
+
+    // Not a first frame at all: too short, or a length that needs none.
+    check_ignored(frame_of(0x7E0, 7, first));
+    check_ignored(frame_of(0x7E0, 8, {0x10, 0x07, 0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11}));
+    check_ignored(frame_of(0x7E0, 8, {0x10, 0x00, 0x04}));
 }
