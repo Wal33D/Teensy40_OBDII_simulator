@@ -171,6 +171,21 @@ TEST(docs_call_pid_56_and_58_long_term_trim) {
     CHECK_EQ(request(0x7DF, {0x01, 0x58}).payload(0x7E8), "41 58 7F");
 }
 
+// InfoType 14 is the distance since the EVAP monitoring decision: a number, not
+// status bits. The guide shows the frame and the number that are sent.
+TEST(docs_call_infotype_14_the_evap_decision_distance) {
+    Exchange x = request(0x7DF, {0x09, 0x14});
+    CHECK_EQ(x.payload(0x7E8), "49 14 01 00 18");
+    std::string guide = read_file("docs/MODE_09.md");
+    CHECK(has(guide, "### PID 0x14: Distance Since EVAP Monitoring Decision"));
+    CHECK(has(guide, "7E8: " + frame_text(x.frames.at(0)).substr(4)));
+    CHECK(has(guide, "Distance: 0x0018 = 24"));
+    for (const char* path : {"docs/MODE_09.md", "modes/mode_09.cpp", "ecu_sim.h", "CHANGELOG.md"})
+        for (const char* wrong : {"PTO", "Auxiliary I", "AUX_IO", "Aux I/O"})
+            if (has(read_file(path), wrong))
+                test_fail(__FILE__, __LINE__, std::string(path) + " still says " + wrong);
+}
+
 TEST(docs_do_not_repeat_statements_the_code_contradicts) {
     struct { const char* file; const char* wrong; const char* why; } stale[] = {
         {"README.md", "100% SAE J1979", "no such claim while protocol gaps are known"},

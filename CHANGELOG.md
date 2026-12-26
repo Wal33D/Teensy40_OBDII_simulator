@@ -21,6 +21,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Mode 02** answers up to three PID / frame number pairs of one request in one message; it answered only the first
 - **Freeze frames** hold the values Mode 01 was sending when SW1 was pressed; they held the potentiometer inputs, which Mode 01 does not use (an open input gave 16,383 RPM and 215 C). The potentiometers are no longer read
 - **Mode 01 PID 56 and 58** are named long term secondary O2 trim (they were called short term, which is 55 and 57); the bytes sent are the same
+- **Mode 09 InfoType 14** is named distance since the EVAP monitoring decision (it was called auxiliary I/O status, with an invented bit table); the bytes sent are the same
 - **Docs**: README and mode guides corrected to match the code (DTC codes, LED pins, driving states, usage warning)
 
 ## Changes from Original Fork
@@ -97,7 +98,7 @@ Added 36 new PIDs:
 - PID 0x06: CVN (EB854939)
 - PID 0x08: In-Use Performance Tracking
 - PID 0x0A: ECU Name (ECM-EngineControl)
-- PID 0x14: Auxiliary I/O Status
+- PID 0x14: Distance since the EVAP monitoring decision
 - ISO-TP multi-frame protocol implementation
 - Flow control handling for long messages
 

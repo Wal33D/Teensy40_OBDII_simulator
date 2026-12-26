@@ -167,7 +167,7 @@
 #define CVN_REQUEST         0x06        // Calibration Verification Number (checksum)
 #define PERF_TRACK_REQUEST  0x08        // In-use performance tracking for monitors
 #define ECU_NAME_REQUEST    0x0A        // ECU name/identifier
-#define AUX_IO_REQUEST      0x14        // Auxiliary input/output status
+#define EVAP_DIST_REQUEST   0x14        // Distance since the EVAP monitoring decision
 
 /*
  * CAN ID Definitions for OBD-II Protocol
