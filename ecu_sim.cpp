@@ -89,8 +89,9 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   freeze_frame[0].data_stored = false;
   freeze_frame[1].data_stored = false;
 
-  // Warm engine at idle, until the first Mode 01 request moves the driving
-  // simulation (modes/mode_01.cpp)
+  // Warm engine at idle, until a Mode 01 request moves the driving simulation
+  // (modes/mode_01.cpp), which starts again here
+  mode_01_reset_simulation();
   ecu.coolant_temp = 95 + 40;   // 95 C, stays there
   ecu.engine_rpm = 612 * 4;
   ecu.vehicle_speed = 0;

@@ -10,15 +10,19 @@ bool engine_answers(uint8_t pid) {
     return reply.size() >= 3 && reply[0] == 0x41 && reply[1] == pid;
 }
 
-// PID and data bytes of the engine's answer to a one-PID request ("0C 09 7C").
+// PID and data bytes of the engine's answer to a one-PID request ("0C 09 7C"),
+// a single frame. Takes 1 ms.
 std::vector<uint8_t> pid_and_data(uint8_t pid) {
-    std::vector<uint8_t> reply = request(0x7DF, {0x01, pid}).bytes(0x7E8);
-    if (reply.size() < 2) return {};
-    return std::vector<uint8_t>(reply.begin() + 1, reply.end());
+    for (const CAN_message_t& frame : send_raw(0x7DF, {0x02, 0x01, pid}))
+        if (frame.id == 0x7E8) return std::vector<uint8_t>(frame.buf + 2, frame.buf + 1 + frame.buf[0]);
+    return {};
 }
 
 // What one message for several PIDs has to be: 41, then PID and data of each.
+// The values step every 100 ms while they are polled. The first poll here takes
+// a step, so a request sent right after this call still gets the same values.
 std::string batch_of(std::initializer_list<uint8_t> pids) {
+    advance(101);
     std::vector<uint8_t> expected = {0x41};
     for (uint8_t pid : pids) {
         std::vector<uint8_t> part = pid_and_data(pid);
@@ -166,11 +170,27 @@ TEST(mode_01_every_pid_has_its_length_and_value_in_every_driving_state) {
                           ": air flow " + to_text(maf) + " at engine speed " + to_text(rpm));
         }
     }
+}
 
-    // Leave the simulation in idle for the tests that follow.
-    fake::random_offset = 0;
+// init() puts the driving simulation back to its start as well: what a test
+// sees does not depend on the tests before it, and each one can run alone.
+TEST(mode_01_driving_simulation_starts_again_with_init) {
+    fake::random_offset = 3;  // highway
     advance(10001);
-    next_speed();
+    CHECK_EQ(next_speed(), 79);
+    advance(10001);  // the next poll would pick a new state and new values
+
+    sim_reset();
+    fake::random_offset = 3;
+    // The values of init(), and no step in the first 100 ms
+    CHECK_EQ(frame_text(poll_engine({0x03, 0x01, 0x0C, 0x0D})), "7E8 06 41 0C 09 90 0D 00 00");
+    advance(98);
+    CHECK_EQ(frame_text(poll_engine({0x03, 0x01, 0x0C, 0x0D})), "7E8 06 41 0C 09 90 0D 00 00");
+    // Idle for 10 s from init() on, then the state random() picks
+    CHECK_EQ(next_speed(), 0);
+    advance(9600);
+    CHECK_EQ(next_speed(), 0);
+    CHECK_EQ(next_speed(), 79);
 }
 
 // The driving simulation picks a new state every 10 s with random(0, 5):
@@ -192,12 +212,6 @@ TEST(mode_01_speed_stops_at_zero_while_braking) {
         speed = now;
     }
     CHECK_EQ(speed, 0);
-
-    // Leave the simulation in idle for the tests that follow.
-    fake::random_offset = 0;
-    advance(10001);
-    CHECK_EQ(next_speed(), 0);
-    CHECK_EQ(next_speed(), 0);
 }
 
 // A scanner polls only the PIDs the bitmaps claim, so each bitmap (01 00,
@@ -253,9 +267,10 @@ TEST(mode_01_transmission_answers_the_pids_its_bitmap_claims) {
 
 // In a request for several PIDs each ECU puts the ones it supports in its own message.
 TEST(mode_01_batch_gets_the_transmission_pids_from_7E9) {
+    std::string expected = batch_of({0x0C, 0x05, 0x04});
     Exchange x = request(0x7DF, {0x01, 0x0C, 0x05, 0x04});
     CHECK_EQ(x.replies.size(), 2);
-    CHECK_EQ(x.payload(0x7E8), batch_of({0x0C, 0x05, 0x04}));
+    CHECK_EQ(x.payload(0x7E8), expected);
     std::vector<uint8_t> tcm = x.bytes(0x7E9);
     CHECK_EQ(tcm.size(), 5);  // 41 05 tt 04 ll
     tcm.resize(2);
