@@ -386,6 +386,7 @@ TEST(docs_do_not_repeat_statements_the_code_contradicts) {
         {"docs/MODE_01.md", "before `can1.write()`", "answers go out through mode_01_send()"},
         {"docs/MODE_01.md", "Mode 01 is single-frame", "several PIDs can need a multi-frame answer"},
         {"docs/MODE_09.md", "    can1.write(", "answers go out through send_frame() or send_response()"},
+        {"ROADMAP.md", "can1.write(", "answers go out through send_frame() or send_response()"},
         {"docs/MODE_01.md", "All Mode 01 values are based on", "six of them are simulated"},
         {"README.md", "All simulated values", "six of them come from random()"},
         {"README.md", "120 km/h", "the driving simulation never goes above 80 km/h"},

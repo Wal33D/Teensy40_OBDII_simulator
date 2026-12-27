@@ -666,7 +666,6 @@ const dtc_definition_t DTC_LIBRARY[] = {
 #include "../mode_registry.h"
 #include <FlexCAN_T4.h>
 
-extern FlexCAN_T4<CAN1, RX_SIZE_256, TX_SIZE_16> can1;
 extern ecu_t ecu;
 
 bool handle_mode_XX(CAN_message_t& can_MsgRx,
@@ -678,7 +677,8 @@ bool handle_mode_XX(CAN_message_t& can_MsgRx,
 
     can_MsgTx.id = PID_REPLY_ENGINE;
     can_MsgTx.len = 8;
-    can1.write(can_MsgTx);
+    ecu_sim->send_frame(can_MsgTx);  // Dropped when the request was sent to another ECU
+    // More than 7 bytes: ecu_sim->send_response(data, len, PID_REPLY_ENGINE);
 
     return true;
 }
