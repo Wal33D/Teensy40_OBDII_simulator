@@ -1006,7 +1006,7 @@ Complete VIN Assembled: "4JGDA5HB5JB000000"
 
 ### Example 2: Calibration ID Request
 
-**Multi-frame with 3 consecutive frames:**
+**Multi-frame with 2 consecutive frames:**
 
 ```
 Step 1: Request
@@ -1066,7 +1066,7 @@ CVN Value: 0xEB854939
 
 ### Example 4: Performance Tracking Request
 
-**Longest multi-frame sequence (7 consecutive frames):**
+**Longest multi-frame sequence (first frame + 6 consecutive frames):**
 
 ```
 Step 1: Request
@@ -1133,9 +1133,14 @@ Step 4: Transmission ECU responds
                      │  └───────────── Mode 0x49
                      └──────────────── 6 bytes
 
-Result: Scan tool discovers TWO emissions ECUs
+Step 5: 5ms pause again, then the fuel pump ECU responds
+  Fuel pump ECU (0x7EB): 06 49 00 14 40 00 00 00
+                         (same bitmap as the transmission ECU)
+
+Result: Scan tool discovers THREE emissions ECUs
         - Engine ECU supports: 0x02, 0x04, 0x06, 0x08, 0x0A, 0x14
         - Trans ECU supports: 0x04, 0x06, 0x0A (the VIN, 0x02, comes from the engine ECU only)
+        - Fuel pump ECU supports: 0x04, 0x06, 0x0A
 ```
 
 ---
@@ -1145,7 +1150,7 @@ Result: Scan tool discovers TWO emissions ECUs
 ### Why Mode 09 is the Most Complex OBD-II Mode
 
 **1. Protocol Complexity**
-- **Multi-Frame Protocol**: 6 of 7 PIDs require ISO-TP multi-frame handling
+- **Multi-Frame Protocol**: 4 of 7 PIDs (0x02, 0x04, 0x08, 0x0A) require ISO-TP multi-frame handling
 - **State Machine**: Complex state management for ongoing transfers
 - **Flow Control**: Bidirectional handshaking with timing requirements
 - **Comparison**: Mode 01 rarely needs multi-frame (most PIDs fit in 8 bytes)
@@ -1179,26 +1184,11 @@ Result: Scan tool discovers TWO emissions ECUs
 - **Enforcement**: Used in state inspection programs and EPA audits
 - **Comparison**: Mode 01 is diagnostic data, Mode 09 is regulatory evidence
 
-**6. Code Complexity Metrics**
-```
-Mode 09 Implementation:
-- Lines of Code: 348 (excluding comments)
-- Functions: 7 (isotp_init, send_ff, handle_fc, send_cf, process)
-- State Machine: 5 states
-- Timing Requirements: 3 (STmin, N_Bs, inter-ECU delay)
-- PIDs Implemented: 7
-- Multi-Frame PIDs: 5 (71%)
-
-Compare to Mode 03 (DTC Request):
-- Lines of Code: 88
-- Functions: 1
-- State Machine: None
-- Timing Requirements: None
-- PIDs Implemented: 1
-- Multi-Frame: 0 (0%)
-
-Complexity Ratio: Mode 09 is ~4x more complex than Mode 03
-```
+**6. Code Complexity**
+- **Transfer functions** (`ecu_sim.cpp`): `isotp_start()`, `isotp_handle_flow_control()`, `isotp_send_consecutive_frame()`, `isotp_process_transfers()`
+- **States** (`isotp_state_t`): `ISOTP_IDLE`, `ISOTP_WAIT_FC`, `ISOTP_SENDING_CF`, `ISOTP_WAIT_NEXT_FC`
+- **Timing**: STmin, N_Bs and the delay between the ECUs
+- **Comparison**: a Mode 03 answer is always a single frame and needs none of this
 
 ---
 
