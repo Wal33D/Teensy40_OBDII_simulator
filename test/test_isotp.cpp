@@ -225,6 +225,82 @@ TEST(isotp_physical_request_does_not_stop_the_other_ecus) {
     }
 }
 
+// Flow control is for an ECU that waits for it. One that comes while consecutive
+// frames are going out changes nothing: not the answer, not its pace.
+TEST(isotp_flow_control_while_sending_is_ignored) {
+    for (const std::vector<uint8_t>& stray : {fc_overflow, fc_wait, fc_continue}) {
+        sim_reset();
+        send_raw(0x7E0, {0x02, 0x09, 0x08});  // 43 bytes: six consecutive frames
+        send_raw(0x7E0, {0x30, 0x00, 0x13});  // 20 ms from frame to frame
+        size_t first = fake::bus.from_ecu.size();
+        advance(30);
+        CHECK_EQ(frames_since(first), "7E8:21");
+        send_raw(0x7E0, stray);
+        advance(200);
+        CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:23 7E8:24 7E8:25 7E8:26");
+        for (size_t i = first + 1; i < fake::bus.sent_ms.size(); i++)
+            CHECK_EQ(fake::bus.sent_ms[i] - fake::bus.sent_ms[i - 1], 20);
+    }
+}
+
+// Flow status 3 to F is reserved: the transfer ends, as with an overflow.
+TEST(isotp_reserved_flow_status_ends_the_transfer) {
+    for (int status = 0x33; status <= 0x3F; status++) {
+        send_raw(0x7E0, {0x02, 0x09, 0x08});
+        size_t first = fake::bus.from_ecu.size();
+        send_raw(0x7E0, {(uint8_t)status, 0x00, 0x00});
+        send_raw(0x7E0, fc_continue);
+        advance(10);
+        if (fake::bus.from_ecu.size() != first)
+            test_fail(__FILE__, __LINE__, "after " + hex({(uint8_t)status}) + ": " + frames_since(first));
+    }
+}
+
+// Between two blocks the tester can ask for a pause just as after the first frame.
+TEST(isotp_wait_between_blocks_keeps_the_answer) {
+    send_raw(0x7E0, {0x02, 0x09, 0x08});
+    size_t first = fake::bus.from_ecu.size();
+    send_raw(0x7E0, {0x30, 0x02, 0x00});  // two frames per block
+    advance(5);
+    for (int i = 0; i < 3; i++) {
+        advance(700);  // each wait gives another second
+        send_raw(0x7E0, fc_wait);
+    }
+    advance(700);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22");
+    send_raw(0x7E0, {0x30, 0x02, 0x00});
+    advance(5);
+    send_raw(0x7E0, {0x30, 0x02, 0x00});
+    advance(5);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:23 7E8:24 7E8:25 7E8:26");
+}
+
+TEST(isotp_silence_between_blocks_ends_the_answer_after_1_s) {
+    for (int silence : {950, 1050}) {
+        send_raw(0x7E0, {0x02, 0x09, 0x08});
+        size_t first = fake::bus.from_ecu.size();
+        send_raw(0x7E0, {0x30, 0x02, 0x00});
+        advance(5);
+        advance(silence);
+        send_raw(0x7E0, {0x30, 0x02, 0x00});
+        advance(5);
+        CHECK_EQ(frames_since(first), silence < 1000 ? "7E8:21 7E8:22 7E8:23 7E8:24" : "7E8:21 7E8:22");
+    }
+}
+
+// A request longer than one frame is refused with an overflow (32). That is not
+// an answer: the one that is running goes on.
+TEST(isotp_refused_first_frame_does_not_stop_a_running_answer) {
+    send_raw(0x7E0, {0x02, 0x09, 0x08});
+    size_t first = fake::bus.from_ecu.size();
+    send_raw(0x7E0, {0x30, 0x02, 0x00});
+    advance(5);
+    send_raw(0x7E0, {0x10, 0x08, 0x01, 0x0C, 0x0D, 0x05, 0x04, 0x11});
+    send_raw(0x7E0, fc_continue);
+    advance(10);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:32 7E8:23 7E8:24 7E8:25 7E8:26");
+}
+
 TEST(isotp_block_size_and_separation_time_are_kept_per_ecu) {
     send_raw(0x7DF, {0x02, 0x09, 0x0A});  // 23 bytes each: first frame + 3 consecutive frames
     size_t first = fake::bus.from_ecu.size();
