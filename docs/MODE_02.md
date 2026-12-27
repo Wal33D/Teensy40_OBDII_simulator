@@ -139,7 +139,7 @@ This simulator stores **2 independent freeze frames** to support multiple DTCs:
 - **Storage Index**: `freeze_frame[1]`
 - **Triggered By**: First DTC set (same trigger as Frame 0)
 
-A second press of SW1 takes the DTCs away again and both frames with them.
+A second press of SW1 takes the DTCs away again and both frames with them. After Mode 04 the next press of SW1 sets the fault again and stores two new frames; the press after that takes them away.
 
 ### Storage Structure
 
