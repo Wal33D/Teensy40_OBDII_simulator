@@ -728,7 +728,7 @@ can_MsgTx.id = PID_REPLY_TRANS;
 ecu_sim->send_frame_later(can_MsgTx, 5);
 ```
 
-An ECU asked on its own id (0x7E1, 0x7E3) answers at once. An answer still waiting is dropped when its ECU takes a new request.
+An ECU asked on its own id (0x7E1, 0x7E3) answers at once. An answer still waiting is dropped when its ECU answers a new request.
 
 For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-TP transfer. All three first frames go out at once, and each ECU then waits for the flow control frame sent to it:
 
@@ -742,7 +742,7 @@ For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-
 7E3: 30 00 00 ...               # Flow control for 7EB -> 7EB sends 21 .., 22 ..
 ```
 
-An ECU that gets no flow control within 1 second drops its answer without sending anything more. A new request ends the answers the ECUs it addresses were still sending.
+An ECU that gets no flow control within 1 second drops its answer without sending anything more. An ECU that answers a new request ends the answer it was still sending; a request it stays silent on (a PID or InfoType it does not have) ends nothing.
 
 ### Physical Addressing
 

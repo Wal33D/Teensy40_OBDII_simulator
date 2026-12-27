@@ -166,6 +166,65 @@ TEST(isotp_refused_physical_request_ends_the_answer_of_that_ecu) {
     CHECK_EQ(frames_since(first), "7E9:03");
 }
 
+// A request an ECU has nothing to say to does not end the answer it is still
+// sending, although it has the service: a PID or InfoType it lacks, or none.
+TEST(isotp_request_an_ecu_stays_silent_on_does_not_stop_its_answer) {
+    const std::string engine = "7E8:21 7E8:22", trans = "7E9:21 7E9:22", pump = "7EB:21 7EB:22";
+    struct { uint32_t id; std::vector<uint8_t> frame; std::string go_on; } cases[] = {
+        {0x7DF, {0x01, 0x09}, engine + " " + trans + " " + pump},        // no InfoType
+        {0x7DF, {0x02, 0x09, 0xFF}, engine + " " + trans + " " + pump},  // no ECU has it
+        {0x7DF, {0x02, 0x01, 0x0C}, "7E8:04 " + trans + " " + pump},     // the engine answers
+        {0x7DF, {0x02, 0x06, 0xFF}, engine + " " + trans + " " + pump},
+        {0x7DF, {0x02, 0x02, 0x0C}, engine + " " + trans + " " + pump},  // no freeze frame
+        {0x7E0, {0x01, 0x02}, engine + " " + trans + " " + pump},
+        {0x7E1, {0x02, 0x09, 0x02}, engine + " " + trans + " " + pump},  // the VIN is the engine's
+    };
+    for (const auto& c : cases) {
+        sim_reset();
+        send_raw(0x7DF, {0x02, 0x09, 0x04});  // three first frames
+        size_t first = fake::bus.from_ecu.size();
+        send_raw(c.id, c.frame);
+        for (uint32_t id : {0x7E0, 0x7E1, 0x7E3}) {
+            send_raw(id, fc_continue);
+            advance(5);
+        }
+        std::string sent = frames_since(first);
+        if (sent != c.go_on)
+            test_fail(__FILE__, __LINE__, "after " + hex(c.frame) + ": " + sent);
+    }
+}
+
+TEST(isotp_vin_is_completed_after_a_request_without_an_answer) {
+    send_raw(0x7E0, {0x02, 0x09, 0x02});
+    size_t first = fake::bus.from_ecu.size();
+    CHECK_EQ(send_raw(0x7E0, {0x01, 0x02}).size(), 0);
+    send_raw(0x7E0, {0x30, 0x01, 0x00});  // one consecutive frame, then wait
+    advance(5);
+    CHECK_EQ(send_raw(0x7E0, {0x01, 0x02}).size(), 0);  // and in the middle of it
+    send_raw(0x7E0, fc_continue);
+    advance(5);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22");
+}
+
+// A request on one ECU's own id leaves the answers of the other ECUs alone, also
+// when the handler builds an answer for each of them (01 00, 01 04 05, 09 00).
+TEST(isotp_physical_request_does_not_stop_the_other_ecus) {
+    for (const std::vector<uint8_t>& frame : std::vector<std::vector<uint8_t>>{
+             {0x02, 0x01, 0x00}, {0x02, 0x01, 0x05}, {0x03, 0x01, 0x04, 0x05},
+             {0x02, 0x09, 0x00}, {0x02, 0x09, 0x04}}) {
+        for (uint32_t asked : {0x7E0, 0x7E1}) {
+            uint32_t other = (asked == 0x7E0) ? 0x7E1 : 0x7E0;
+            sim_reset();
+            send_raw(0x7DF, {0x02, 0x09, 0x04});  // three first frames
+            CHECK_EQ(send_raw(asked, frame).size(), 1);
+            size_t first = fake::bus.from_ecu.size();
+            send_raw(other, fc_continue);
+            advance(5);
+            CHECK_EQ(frames_since(first), other == 0x7E0 ? "7E8:21 7E8:22" : "7E9:21 7E9:22");
+        }
+    }
+}
+
 TEST(isotp_block_size_and_separation_time_are_kept_per_ecu) {
     send_raw(0x7DF, {0x02, 0x09, 0x0A});  // 23 bytes each: first frame + 3 consecutive frames
     size_t first = fake::bus.from_ecu.size();

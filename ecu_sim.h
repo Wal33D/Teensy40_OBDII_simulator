@@ -312,12 +312,15 @@ class ecu_simClass
   // on request id + 8. True when the ECU answering on `reply_id` is
   // addressed by the request being handled.
   bool addressed(uint16_t reply_id);
+  // End the answer the ECU on `reply_id` is still sending or has waiting. The
+  // three send functions below do this when that ECU answers the new request.
+  void drop_old_answer(uint16_t reply_id);
   // Put one single-frame answer (frame.id = the ECU's reply id) on the bus.
   // Nothing is sent when that ECU is not addressed by the request.
   void send_frame(const CAN_message_t& frame);
   // The same, wait_ms after the request, without holding up the main loop. Used
   // when several ECUs answer one 0x7DF request. Sent at once when only this ECU
-  // was asked; dropped when this ECU takes a new request before the time is up.
+  // was asked; dropped when this ECU answers a new request before the time is up.
   void send_frame_later(const CAN_message_t& frame, uint32_t wait_ms);
   // Called from update(): sends the frames of send_frame_later() that are due
   void send_due_frames(void);
