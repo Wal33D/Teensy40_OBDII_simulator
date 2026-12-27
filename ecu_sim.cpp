@@ -89,8 +89,9 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   freeze_frame[0].data_stored = false;
   freeze_frame[1].data_stored = false;
 
-  // Warm engine at idle, until the first Mode 01 request moves the driving
-  // simulation (modes/mode_01.cpp)
+  // Warm engine at idle, until a Mode 01 request moves the driving simulation
+  // (modes/mode_01.cpp), which starts again here
+  mode_01_reset_simulation();
   ecu.coolant_temp = 95 + 40;   // 95 C, stays there
   ecu.engine_rpm = 612 * 4;
   ecu.vehicle_speed = 0;
@@ -232,19 +233,10 @@ uint8_t ecu_simClass::update(void)
         // send_response() drop those of ECUs that were not asked.
         request_target = (can_MsgRx.id == PID_REQUEST) ? 0 : can_MsgRx.id + 8;
 
-        // A new request ends what the ECUs that take it were still sending:
-        // the tester has moved on, and no frame of an old answer may turn
-        // up in the middle of the new exchange. On 0x7DF an ECU without the
-        // service ignores the request and goes on sending (TesterPresent
-        // 3E 80 stops nobody). On its own request id it answers in any case,
-        // if only with a refusal, so the old answer ends there too.
-        for (uint8_t i = 0; i < ECU_COUNT; i++) {
-            if (addressed(ecu_reply_ids[i]) &&
-                (request_target != 0 || ecu_has_service(ecu_reply_ids[i], can_MsgRx.buf[1]))) {
-                isotp_tx[i].state = ISOTP_IDLE;
-                later_frames[i].waiting = false;
-            }
-        }
+        // An ECU that was still sending an older answer stops when it sends
+        // the new one (drop_old_answer() below), and not before: an ECU that
+        // stays silent on this request, for want of the service, the PID or
+        // the InfoType, goes on sending.
 
         // Dispatch to registered mode handlers. A physical request for a
         // service the addressed ECU does not have is not dispatched at all
@@ -277,9 +269,22 @@ bool ecu_simClass::addressed(uint16_t reply_id) {
     return request_target == 0 || request_target == reply_id;
 }
 
+// A new answer of one ECU ends what that ECU was still sending or had waiting:
+// the tester has moved on, and no frame of an old answer may turn up in the
+// middle of the new exchange. A refusal (7F) is an answer too.
+void ecu_simClass::drop_old_answer(uint16_t reply_id) {
+    for (uint8_t i = 0; i < ECU_COUNT; i++) {
+        if (ecu_reply_ids[i] == reply_id) {
+            isotp_tx[i].state = ISOTP_IDLE;
+            later_frames[i].waiting = false;
+        }
+    }
+}
+
 // One single-frame answer from the ECU in frame.id, if that ECU was asked
 void ecu_simClass::send_frame(const CAN_message_t& frame) {
     if (addressed(frame.id)) {
+        drop_old_answer(frame.id);
         can1.write(frame);
     }
 }
@@ -291,6 +296,7 @@ void ecu_simClass::send_frame_later(const CAN_message_t& frame, uint32_t wait_ms
     if (!addressed(frame.id)) {
         return;
     }
+    drop_old_answer(frame.id);
     if (request_target != 0) {
         can1.write(frame);
         return;
@@ -320,6 +326,7 @@ void ecu_simClass::send_response(const uint8_t* data, uint16_t len, uint16_t can
     if (len == 0 || len > sizeof(isotp_tx[0].data) || !addressed(can_id)) {
         return;
     }
+    drop_old_answer(can_id);
 
     if (len <= 7) {
         CAN_message_t frame;

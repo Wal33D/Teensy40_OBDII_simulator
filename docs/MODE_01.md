@@ -785,10 +785,10 @@ The fixed Mode 01 values come from a **logged Mercedes-Benz**. RPM, speed, load,
 - [ ] Check multi-ECU response timing
 
 ### Common Pitfalls
-1. **Missing CAN ID**: Always set `can_MsgTx.id` before `can1.write()`
+1. **Missing CAN ID**: Always set `can_MsgTx.id` before `mode_01_send()`. Do not call `can1.write()` yourself: `mode_01_send()` drops the answer of an ECU that was not asked, keeps the ECUs 5 ms apart and collects the answers to a request with several PIDs
 2. **Wrong Response Mode**: Mode 01 response is 0x41, not 0x01
 3. **Incorrect Formula**: Double-check SAE J1979 specification
-4. **Buffer Overflow**: Mode 01 is single-frame, max 5 data bytes
+4. **Answer Size**: One PID has at most 4 data bytes here (`MODE_01_MSG_SIZE` counts on it). The answer to one PID is a single frame; several PIDs in one request can need a multi-frame answer (Example 6)
 5. **Static Values**: Use dynamic simulation, not fixed constants
 
 ## References

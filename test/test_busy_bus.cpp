@@ -70,7 +70,7 @@ TEST(busy_bus_ecus_answer_5_ms_apart_on_7DF_and_at_once_on_their_own_id) {
 }
 
 // An answer still waiting for its time ends like a multi-frame answer does:
-// when its ECU takes a new request, and not when the request is for others.
+// when its ECU answers a new request, and not when the request is for others.
 TEST(busy_bus_new_request_drops_an_answer_that_was_still_waiting) {
     send_raw(0x7DF, {0x02, 0x01, 0x00});
     std::vector<CAN_message_t> sent = send_raw(0x7E1, {0x02, 0x01, 0x05});
@@ -87,6 +87,29 @@ TEST(busy_bus_new_request_drops_an_answer_that_was_still_waiting) {
     advance(20);
     CHECK_EQ(fake::bus.from_ecu.size(), count + 2);
     CHECK_EQ(frame_text(fake::bus.from_ecu.back()), "7E9 06 41 00 18 00 00 00 00");
+}
+
+// The transmission ECU has service 01 but not PID 0C: it says nothing to 01 0C,
+// so its answer to the request before that still goes out, at its own time.
+TEST(busy_bus_request_an_ecu_stays_silent_on_keeps_its_waiting_answer) {
+    uint32_t start = fake::now_ms;
+    send_raw(0x7DF, {0x02, 0x01, 0x00});
+    advance(1);
+    send_raw(0x7DF, {0x02, 0x01, 0x0C});  // 2 ms after 01 00
+    advance(20);
+    CHECK_EQ(timeline(0, start), "0 7E8, 2 7E8, 5 7E9");
+    CHECK_EQ(frame_text(fake::bus.from_ecu.back()), "7E9 06 41 00 18 00 00 00 00");
+}
+
+// A request the ECU does answer replaces the answer that was waiting. Of four
+// requests in a row the transmission ECU answers the last one it supports.
+TEST(busy_bus_only_a_new_answer_replaces_the_waiting_one) {
+    for (uint8_t pid : {0x00, 0x04, 0x05, 0x0C}) fake::bus.arrive(on_wire(0x7DF, {0x02, 0x01, pid}));
+    advance(30);
+    std::string answers;
+    for (const CAN_message_t& frame : fake::bus.from_ecu)
+        answers += frame_text(frame).substr(0, 12) + "|";
+    CHECK_EQ(answers, "7E8 06 41 00|7E8 03 41 04|7E8 03 41 05|7E8 04 41 0C|7E9 03 41 05|");
 }
 
 TEST(busy_bus_other_ids_do_not_push_out_a_request_or_flow_control) {

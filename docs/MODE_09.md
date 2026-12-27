@@ -438,7 +438,7 @@ case CVN_REQUEST:  // 0x06
     can_MsgTx.buf[5] = 0x85;
     can_MsgTx.buf[6] = 0x49;
     can_MsgTx.buf[7] = 0x39;
-    can1.write(can_MsgTx);
+    ecu_sim->send_frame(can_MsgTx);  // Dropped when the request was sent to another ECU
     break;
 ```
 
@@ -551,7 +551,7 @@ case PERF_TRACK_REQUEST:  // 0x08
         0x14, 0x10, 0xB2, 0x2E, 0xFF, 0xFF, 0x14, 0x10,
         0xFF, 0xFF, 0x67, 0x10, 0xFF, 0xFF, 0x14, 0x10,
         0x00, 0x00, 0x00, 0x00, 0xB2, 0x21, 0x0C, 0x10,
-        0xB2, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
         0x1A, 0x0E, 0x14, 0x10, 0x00, 0x00, 0x00, 0x00
     };
 
@@ -728,7 +728,7 @@ can_MsgTx.id = PID_REPLY_TRANS;
 ecu_sim->send_frame_later(can_MsgTx, 5);
 ```
 
-An ECU asked on its own id (0x7E1, 0x7E3) answers at once. An answer still waiting is dropped when its ECU takes a new request.
+An ECU asked on its own id (0x7E1, 0x7E3) answers at once. An answer still waiting is dropped when its ECU answers a new request.
 
 For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-TP transfer. All three first frames go out at once, and each ECU then waits for the flow control frame sent to it:
 
@@ -742,7 +742,7 @@ For the multi-frame answers (calibration ID, ECU name) each ECU has its own ISO-
 7E3: 30 00 00 ...               # Flow control for 7EB -> 7EB sends 21 .., 22 ..
 ```
 
-An ECU that gets no flow control within 1 second drops its answer without sending anything more. A new request ends the answers the ECUs it addresses were still sending.
+An ECU that gets no flow control within 1 second drops its answer without sending anything more. An ECU that answers a new request ends the answer it was still sending; a request it stays silent on (a PID or InfoType it does not have) ends nothing.
 
 ### Physical Addressing
 
@@ -889,7 +889,7 @@ uint8_t iumpr_values[] = {
     0x14, 0x10, 0xB2, 0x2E, 0xFF, 0xFF, 0x14, 0x10,
     0xFF, 0xFF, 0x67, 0x10, 0xFF, 0xFF, 0x14, 0x10,
     0x00, 0x00, 0x00, 0x00, 0xB2, 0x21, 0x0C, 0x10,
-    0xB2, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xB7, 0x03,
     0x1A, 0x0E, 0x14, 0x10, 0x00, 0x00, 0x00, 0x00
 };
 ```
@@ -994,7 +994,7 @@ Step 4: ECU sends Consecutive Frame #1
                         │  └──────────────────────── "DA5HB5J"
                         └─────────────────────────── CF #1 (0x21)
 
-Step 5: ECU sends Consecutive Frame #2 (10ms after CF#1)
+Step 5: ECU sends Consecutive Frame #2 (11 ms after CF#1: STmin + 1)
   ECU → Tester (0x7E8): 22 42 30 30 30 30 30 30
                         │  └──────────────────────── "B000000"
                         └─────────────────────────── CF #2 (0x22)

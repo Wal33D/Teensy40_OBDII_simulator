@@ -19,7 +19,8 @@
 
 // ---- simulator control -----------------------------------------------------
 
-// Fresh simulator: init() run again, no DTC, no transfer in progress, bus empty.
+// Fresh simulator: init() run again, no DTC, no transfer in progress, driving
+// simulation back in idle, bus empty. Only the clock (fake::now_ms) runs on.
 // The test runner calls this before every test.
 void sim_reset();
 

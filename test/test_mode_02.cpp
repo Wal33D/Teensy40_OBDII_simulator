@@ -147,8 +147,10 @@ TEST(mode_02_second_sw1_press_removes_the_frames_with_the_dtcs) {
     store_freeze_frames();
     press_sw1();  // DTCs off again
     CHECK_EQ(request(0x7DF, {0x03}).payload(0x7E8), "43 00");
-    CHECK_EQ(freeze(0x02), "42 02 00 00 00");
-    CHECK_EQ(request(0x7DF, {0x02, 0x0C, 0x00}).frames.size(), 0);
+    for (uint8_t frame : {0x00, 0x01}) {
+        CHECK_EQ(freeze(0x02, frame), "42 02 " + one_byte(frame) + " 00 00");
+        CHECK_EQ(request(0x7DF, {0x02, 0x0C, frame}).frames.size(), 0);
+    }
 }
 
 TEST(mode_02_mode_04_clears_the_frames) {

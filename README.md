@@ -80,6 +80,7 @@ This simulator implements 8 of the 10 OBD-II modes:
 
 - Stored together with the Mode 03 codes when the fault is set with SW1
 - Still reported after Mode 04; gone when the fault is taken away with SW1 or the board is powered off and on
+- After Mode 04 the next press of SW1 sets the fault again (codes stored, MIL on); the press after that takes it away, and the permanent codes with it
 
 #### Modes Not Implemented
 

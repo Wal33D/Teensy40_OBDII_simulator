@@ -53,6 +53,23 @@ static uint8_t mode_01_ecm_len = 0;
 static uint8_t mode_01_tcm_len = 0;
 
 /*
+ * Driving simulation: the state it is in, and when the state and the values last
+ * changed (millis()). The values live in `ecu`, where a press of SW1 copies them
+ * into the freeze frames (Mode 02).
+ */
+enum class DriveState { IDLE, CITY, ACCELERATING, HIGHWAY, BRAKING };
+static DriveState driveState = DriveState::IDLE;
+static unsigned long stateChangeTime = 0;
+static unsigned long lastUpdate = 0;
+
+// Called from init(): idle, for the 10 seconds that a state lasts
+static void mode_01_reset_simulation() {
+    driveState = DriveState::IDLE;
+    stateChangeTime = millis();
+    lastUpdate = millis();
+}
+
+/*
  * Send one per-PID answer (single frame: length, 0x41, PID, data).
  * Normal case: straight onto the bus. During a multi-PID request: append
  * PID + data to the message of the ECU the answer belongs to.
@@ -89,13 +106,6 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
     if (can_MsgRx.buf[1] != MODE1) {
         return false;  // Not our mode, let other handlers try
     }
-
-    // Realistic driving simulation with states. The values live in `ecu`, where
-    // a press of SW1 copies them into the freeze frames (Mode 02).
-    enum DriveState { IDLE, CITY, ACCELERATING, HIGHWAY, BRAKING };
-    static DriveState driveState = IDLE;
-    static unsigned long stateChangeTime = 0;
-    static unsigned long lastUpdate = 0;
 
     // Mode 1 responses - simulate multiple ECUs for scanner detection
     can_MsgTx.len = 8;
@@ -138,7 +148,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
     // Update values based on driving state (every 100ms for smooth changes)
     if(millis() - lastUpdate > 100) {
         switch(driveState) {
-            case IDLE:
+            case DriveState::IDLE:
                 // Idle: 607-619 RPM, 0 km/h
                 ecu.engine_rpm = 0x0990 + random(-20, 30);
                 ecu.vehicle_speed = 0x00;
@@ -146,7 +156,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 ecu.throttle_position = 0x1E;                // 11.8%
                 break;
 
-            case CITY:
+            case DriveState::CITY:
                 // City: 988-1,025 RPM, 15-49 km/h
                 ecu.engine_rpm = 0x0FA0 + random(-50, 100);
                 ecu.vehicle_speed = 0x0F + random(0, 0x23);
@@ -154,7 +164,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 ecu.throttle_position = 0x40;                // 25%
                 break;
 
-            case ACCELERATING:
+            case DriveState::ACCELERATING:
                 // Accelerating: 1,775-1,850 RPM, speed rising to 80 km/h
                 ecu.engine_rpm = 0x1C20 + random(-100, 200);
                 if(ecu.vehicle_speed < 0x50) ecu.vehicle_speed += 2;
@@ -162,7 +172,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 ecu.throttle_position = 0x80;                // 50%
                 break;
 
-            case HIGHWAY:
+            case DriveState::HIGHWAY:
                 // Highway: 1,588-1,612 RPM, 77-79 km/h (from Mercedes data)
                 ecu.engine_rpm = 0x1900 + random(-50, 50);
                 ecu.vehicle_speed = 0x4E + random(-1, 2);
@@ -170,7 +180,7 @@ static bool mode_01_answer_pid(CAN_message_t& can_MsgRx, CAN_message_t& can_MsgT
                 ecu.throttle_position = 0x4A;                // 29%
                 break;
 
-            case BRAKING:
+            case DriveState::BRAKING:
                 // Braking: RPM falls to idle, speed to 0
                 if(ecu.engine_rpm > 0x0990) ecu.engine_rpm -= 0x50;
                 // vehicle_speed is unsigned: 1 - 3 or 2 - 3 would wrap around

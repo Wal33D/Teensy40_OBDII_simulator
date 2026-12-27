@@ -17,6 +17,7 @@ Checked with the host tests (`make test`); not yet run on a Teensy.
 - **Request frames**: only a valid single frame (length 1 to 7, all of it inside the frame, 11-bit id, not remote) is a request; length 0, reserved PCI types, flow control on 7DF and frames that are too short are ignored (they could clear the codes)
 - **Requests without a PID** (length 1) in Modes 01, 02 and 09 get no answer; the padding was read as the PID
 - **ISO-TP**: a frame that an ECU ignores (malformed, or on 7DF a service it does not have, such as TesterPresent) no longer stops its running multi-frame answer
+- **Requests an ECU stays silent on** (a PID or InfoType it does not have, or none) no longer end the answer it was still sending or had waiting: `01 0C` right after `01 00` on 7DF lost the 7E9 answer
 - **Multi-frame requests** are refused with flow control "overflow" (`32`) on 7E0, 7E1 and 7E3 and ignored on 7DF; they got "continue" (`30 00 0A`) and were then dropped
 - **ISO-TP**: reserved STmin values (80 to F0, FA to FF) wait 127 ms as ISO 15765-2 says (they waited up to 255 ms), and STmin 01 to 7F is counted from the end of a frame, not from its start
 - **Receiving**: only 7DF and 7E0 to 7E7 are let in, through the CAN controller's FIFO (6 frames, in order); any id could fill the 4 mailboxes used before, so a request or flow control could be lost on a busy bus

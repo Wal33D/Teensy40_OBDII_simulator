@@ -312,7 +312,7 @@ This Mode 03 implementation adheres to industry standards for emissions diagnost
 **Request Message**:
 - CAN ID: `0x7DF` (functional broadcast) or `0x7E0` (physical to engine)
 - DLC: 8 bytes
-- Data: `[02] [03] [00] [00] [00] [00] [00] [00]`
+- Data: `[01] [03] [00] [00] [00] [00] [00] [00]`
 
 **Response Message**:
 - CAN ID: `0x7E8` (engine ECU response)
@@ -341,7 +341,7 @@ This Mode 03 implementation adheres to industry standards for emissions diagnost
 **Request** (from scan tool):
 ```
 CAN ID: 0x7DF
-Data:   [02] [03] [00] [00] [00] [00] [00] [00]
+Data:   [01] [03] [00] [00] [00] [00] [00] [00]
 ```
 
 **Response** (from ECU):
@@ -365,7 +365,7 @@ Result: PASS - Vehicle in emissions compliance
 **Request** (from scan tool):
 ```
 CAN ID: 0x7DF
-Data:   [02] [03] [00] [00] [00] [00] [00] [00]
+Data:   [01] [03] [00] [00] [00] [00] [00] [00]
 ```
 
 **Response** (from ECU):
@@ -417,7 +417,7 @@ Mode 03 Response: 2 DTCs (P0100, P0200)
 
 **Subsequent Mode 03 Request**:
 ```
-Request:  [02] [03] [00] [00] [00] [00] [00] [00]
+Request:  [01] [03] [00] [00] [00] [00] [00] [00]
 Response: [06] [43] [02] [01] [00] [02] [00] [00]
 ```
 
@@ -495,7 +495,7 @@ Mode 03 works in conjunction with other OBD-II modes for comprehensive emissions
 **Mode 10 (0x0A)** - Permanent DTCs:
 - Codes that cannot be cleared with Mode 04
 - Require actual repair and drive cycle self-clearing
-- In this simulator: stored with the fault, still reported after Mode 04 (`4A 02 01 00 02 00`), gone when SW1 takes the fault away or the board is powered off and on
+- In this simulator: stored with the fault, still reported after Mode 04 (`4A 02 01 00 02 00`), gone when SW1 takes the fault away or the board is powered off and on. After Mode 04 the next press of SW1 sets the fault again (codes stored, MIL on); the press after that takes it away, and the permanent codes with it
 
 ## Implementation Notes
 

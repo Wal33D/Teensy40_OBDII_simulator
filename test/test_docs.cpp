@@ -119,6 +119,68 @@ TEST(docs_show_the_09_08_frames_the_simulator_sends) {
     }
 }
 
+// The counters in the code blocks of the guide are the 40 bytes behind 49 08 14.
+TEST(docs_show_the_09_08_counters_the_simulator_sends) {
+    std::string guide = read_file("docs/MODE_09.md");
+    std::vector<uint8_t> reply = request(0x7DF, {0x09, 0x08}).bytes(0x7E8);
+    CHECK_EQ(reply.size(), 43);
+    if (reply.size() != 43) return;
+    std::string sent = hex(std::vector<uint8_t>(reply.begin() + 3, reply.end()));
+    int blocks = 0;
+    for (size_t at = guide.find("iumpr_values[] = {"); at != std::string::npos;
+         at = guide.find("iumpr_values[] = {", at + 1)) {
+        std::string block = guide.substr(at, guide.find("};", at) - at);
+        std::vector<uint8_t> shown;
+        for (size_t i = block.find("0x"); i != std::string::npos; i = block.find("0x", i + 2))
+            shown.push_back((uint8_t)strtol(block.substr(i + 2, 2).c_str(), nullptr, 16));
+        CHECK_EQ(hex(shown), sent);
+        blocks++;
+    }
+    CHECK_EQ(blocks, 2);
+}
+
+// The transaction in the guide asks for STmin 0A; the time it gives between the
+// two consecutive frames of the VIN is the one measured here.
+TEST(docs_show_the_time_between_consecutive_frames) {
+    send_raw(0x7E0, {0x02, 0x09, 0x02});
+    send_raw(0x7E0, {0x30, 0x00, 0x0A});
+    advance(50);
+    CHECK_EQ(fake::bus.sent_ms.size(), 3);
+    if (fake::bus.sent_ms.size() != 3) return;
+    std::string gap = to_text(fake::bus.sent_ms[2] - fake::bus.sent_ms[1]);
+    CHECK(has(read_file("docs/MODE_09.md"), "Consecutive Frame #2 (" + gap + " ms after CF#1"));
+}
+
+// Service 03 has no PID: the request is 01 03, wherever the guide shows it.
+TEST(docs_show_the_mode_03_request_that_is_answered) {
+    CHECK_EQ(send_raw(0x7DF, {0x01, 0x03}).size(), 1);
+    std::string guide = read_file("docs/MODE_03.md");
+    CHECK(has(guide, "[01] [03] [00] [00] [00] [00] [00] [00]"));
+    CHECK(!has(guide, "[02] [03]"));
+}
+
+// After Mode 04 the next press of SW1 sets the fault again; the one after that
+// takes it away. The guides that name SW1 as the way to get rid of it say so.
+TEST(docs_say_that_sw1_sets_the_fault_again_after_mode_04) {
+    auto engine = [](std::initializer_list<uint8_t> payload) {
+        return request(0x7DF, payload).payload(0x7E8);
+    };
+    press_sw1();
+    engine({0x04});
+    press_sw1();
+    CHECK_EQ(engine({0x03}), "43 02 01 00 02 00");
+    CHECK_EQ(engine({0x01, 0x01}).substr(0, 8), "41 01 82");  // MIL on, two codes
+    CHECK_EQ(engine({0x02, 0x02, 0x00}), "42 02 00 01 00");   // new freeze frames
+    CHECK_EQ(engine({0x0A}), "4A 02 01 00 02 00");
+    press_sw1();
+    CHECK_EQ(engine({0x02, 0x02, 0x00}), "42 02 00 00 00");
+    CHECK_EQ(engine({0x0A}), "4A 00");
+
+    for (const char* path : {"README.md", "docs/MODE_02.md", "docs/MODE_03.md"})
+        if (!has(read_file(path), "After Mode 04 the next press of SW1 sets the fault again"))
+            test_fail(__FILE__, __LINE__, std::string(path) + " does not say it");
+}
+
 // One VIN everywhere: the text, the frames and the assembled bytes shown are the
 // ones sent. Its serial is invented (this repository is public) and its check
 // digit is valid, because some scanners verify it.
@@ -321,6 +383,9 @@ TEST(docs_do_not_repeat_statements_the_code_contradicts) {
         {"docs/MODE_02.md", "**ONLY**", "SW1 and a power cycle clear the frames too"},
         {"docs/MODE_02.md", "`42 0C [RPM]`", "the frame number follows the PID"},
         {"docs/MODE_02.md", "`42 0D [speed]`", "the frame number follows the PID"},
+        {"docs/MODE_01.md", "before `can1.write()`", "answers go out through mode_01_send()"},
+        {"docs/MODE_01.md", "Mode 01 is single-frame", "several PIDs can need a multi-frame answer"},
+        {"docs/MODE_09.md", "    can1.write(", "answers go out through send_frame() or send_response()"},
         {"docs/MODE_01.md", "All Mode 01 values are based on", "six of them are simulated"},
         {"README.md", "All simulated values", "six of them come from random()"},
         {"README.md", "120 km/h", "the driving simulation never goes above 80 km/h"},
