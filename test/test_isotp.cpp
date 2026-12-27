@@ -288,6 +288,19 @@ TEST(isotp_silence_between_blocks_ends_the_answer_after_1_s) {
     }
 }
 
+// That second runs from the end of the block, not from the first frame: a block
+// of three frames 128 ms apart takes 384 ms of its own.
+TEST(isotp_wait_between_blocks_counts_from_the_end_of_the_block) {
+    send_raw(0x7E0, {0x02, 0x09, 0x08});
+    size_t first = fake::bus.from_ecu.size();
+    send_raw(0x7E0, {0x30, 0x03, 0x7F});
+    advance(1100);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:23");
+    send_raw(0x7E0, fc_continue);
+    advance(10);
+    CHECK_EQ(frames_since(first), "7E8:21 7E8:22 7E8:23 7E8:24 7E8:25 7E8:26");
+}
+
 // A request longer than one frame is refused with an overflow (32). That is not
 // an answer: the one that is running goes on.
 TEST(isotp_refused_first_frame_does_not_stop_a_running_answer) {
