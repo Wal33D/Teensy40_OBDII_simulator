@@ -463,7 +463,7 @@ The simulator accurately reproduces multi-ECU behavior found in real vehicles:
 
 ### Response Timing
 - **Engine ECU**: Immediate response
-- **Transmission ECU**: 5ms after the engine response on 0x7DF, at once when asked on 0x7E1
+- **Transmission ECU**: for a request with one PID, 5ms after the engine response on 0x7DF; at once when asked on 0x7E1 or for several PIDs in one request
 - **Purpose**: Allows scan tools to detect multiple ECU presence
 
 ### Broadcast Handling
