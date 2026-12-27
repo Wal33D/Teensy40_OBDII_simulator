@@ -81,6 +81,7 @@ uint8_t ecu_simClass::init(uint32_t baud) {
   }
 
   ecu.dtc = 0;  // No emissions DTCs stored
+  digitalWrite(LED_red, LOW);  // MIL off, as Mode 01 PID 01 reports it
   ecu.permanent_dtc = 0;  // No permanent DTCs either (nothing is kept over a power cycle)
   ecu.cleared = 0;  // Monitors complete: the simulated car has been driven since the last clear
 
